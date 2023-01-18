@@ -2,8 +2,8 @@
 Contributors: photocrati, imagely
 Tags: wordpress gallery plugin, gallery, nextgen, nextgen gallery, photo gallery, image gallery, photography, slideshow, images, photo, photo album, watermark
 Requires at least: 5.5.4
-Stable tag: 3.32
-Tested up to: 6.0.2
+Stable tag: 3.33
+Tested up to: 6.1.1
 License: GPLv3
 Requires PHP: 5.6
 
@@ -178,6 +178,9 @@ For more information, feel free to visit the official website for the NextGEN Ga
 
 
 == Changelog ==
+
+= V3.33  - 01.18.2023 =
+* Fixed:   FontAwesome icons were broken by 3.32 if not enqueued by another source.
 
 = V3.32  - 01.11.2023 =
 * NEW:     Added the filter 'ngg_metadata_parse_order'

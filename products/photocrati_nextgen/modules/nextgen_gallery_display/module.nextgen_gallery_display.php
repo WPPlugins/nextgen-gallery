@@ -268,7 +268,7 @@ class M_Gallery_Display extends C_Base_Module
 
     static function enqueue_fontawesome()
     {
-        // The official plugin is active, we don't need to do anything outside of the wp-admin
+        // The official plugin is active, we don't need to do anything outside the wp-admin
         if (defined('FONT_AWESOME_OFFICIAL_LOADED') && !is_admin())
             return;
 
@@ -278,16 +278,16 @@ class M_Gallery_Display extends C_Base_Module
 
         wp_register_script(
             'fontawesome_v4_shim',
-            C_Router::get_instance()->get_static_url('photocrati-nextgen_gallery_display#v4-shims.min.js'),
+            C_Router::get_instance()->get_static_url('photocrati-nextgen_gallery_display#fontawesome/js/v4-shims.min.js'),
             [],
             '5.3.1'
         );
         if (!wp_script_is('fontawesome', 'registered'))
         {
-            add_filter('script_loader_tag', 'M_Gallery_Display::fix_fontawesome_script_tag', 10, 2);
+            // add_filter('script_loader_tag', 'M_Gallery_Display::fix_fontawesome_script_tag', 10, 2);
             wp_enqueue_script(
                 'fontawesome',
-                C_Router::get_instance()->get_static_url('photocrati-nextgen_gallery_display#all.min.js'),
+                C_Router::get_instance()->get_static_url('photocrati-nextgen_gallery_display#fontawesome/js/all.min.js'),
                 ['fontawesome_v4_shim'],
                 '5.3.1'
             );
@@ -297,11 +297,11 @@ class M_Gallery_Display extends C_Base_Module
         {
             wp_enqueue_style(
                 'fontawesome_v4_shim_style',
-                C_Router::get_instance()->get_static_url('photocrati-nextgen_gallery_display#v4-shims.min.css')
+                C_Router::get_instance()->get_static_url('photocrati-nextgen_gallery_display#fontawesome/css/v4-shims.min.css')
             );
             wp_enqueue_style(
                 'fontawesome',
-                C_Router::get_instance()->get_static_url('photocrati-nextgen_gallery_display#all.min.css')
+                C_Router::get_instance()->get_static_url('photocrati-nextgen_gallery_display#fontawesome/css/all.min.css')
             );
         }
 
