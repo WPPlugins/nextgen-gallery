@@ -1,6 +1,9 @@
 NextGEN Gallery
 by Imagely
 
+= V3.34  - 02.02.2023 =
+* Fixed:   FontAwesome could load SVG font files which broke some Pro Lightbox elements.
+
 = V3.33  - 01.18.2023 =
 * Fixed:   FontAwesome icons were broken by 3.32 if not enqueued by another source.
 
