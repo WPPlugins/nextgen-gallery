@@ -166,6 +166,10 @@ class M_Third_Party_Compat extends C_Base_Module
                 unset($params[0]);
 
             $displayed_gallery = $renderer->params_to_displayed_gallery($params);
+
+            if (!$displayed_gallery)
+                continue;
+
             foreach ($displayed_gallery->get_entities() as $entity) {
                 // Do not start following albums' into their descent into madness.
                 if (isset($entity->galdesc))

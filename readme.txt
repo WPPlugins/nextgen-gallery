@@ -2,8 +2,8 @@
 Contributors: photocrati, imagely
 Tags: wordpress gallery plugin, gallery, nextgen, nextgen gallery, photo gallery, image gallery, photography, slideshow, images, photo, photo album, watermark
 Requires at least: 5.5.4
-Stable tag: 3.36
-Tested up to: 6.2
+Stable tag: 3.37
+Tested up to: 6.2.2
 License: GPLv3
 Requires PHP: 5.6
 
@@ -178,6 +178,11 @@ For more information, feel free to visit the official website for the NextGEN Ga
 
 
 == Changelog ==
+
+= V3.37  - 05.05.2023 =
+* Fixed:   A fatal error was thrown when uploading images' whose 'Flash' EXIF field is an array instead of the integer it should be.
+* Fixed:   Correcting a possible error in our RankMath SEO compatibility.
+* Fixed:   Prevent duplicate entries from being added to the photocrati_cache_tracker transient.
 
 = V3.36  - 05.10.2023 =
 * NEW:     Added support for WP-Sweep so that NextGEN's tags will not be automatically removed.

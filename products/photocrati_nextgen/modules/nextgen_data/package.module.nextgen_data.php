@@ -4187,8 +4187,11 @@ class C_NextGen_Metadata extends C_Component
                     $meta['shutter_speed'] = ($meta['shutter_speed'] > 0.0 and $meta['shutter_speed'] < 1.0) ? '1/' . round(1 / $meta['shutter_speed'], -1) : $meta['shutter_speed'];
                     $meta['shutter_speed'] .= __(' sec', 'nggallery');
                 }
-                //Bit 0 indicates the flash firing status
-                if (!empty($exif['Flash'])) {
+                // Bit 0 indicates the flash firing status. On some images taken on older iOS versions, this may be
+                // incorrectly stored as an array.
+                if (is_array($exif['Flash'])) {
+                    $meta['flash'] = __('Fired', 'nggallery');
+                } elseif (!empty($exif['Flash'])) {
                     $meta['flash'] = $exif['Flash'] & 1 ? __('Fired', 'nggallery') : __('Not fired', ' nggallery');
                 }
             }

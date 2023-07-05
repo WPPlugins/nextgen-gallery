@@ -1,6 +1,11 @@
 NextGEN Gallery
 by Imagely
 
+= V3.37  - 05.05.2023 =
+* Fixed:   A fatal error was thrown when uploading images' whose 'Flash' EXIF field is an array instead of the integer it should be.
+* Fixed:   Correcting a possible error in our RankMath SEO compatibility.
+* Fixed:   Prevent duplicate entries from being added to the photocrati_cache_tracker transient.
+
 = V3.36  - 05.10.2023 =
 * NEW:     Added support for WP-Sweep so that NextGEN's tags will not be automatically removed.
 * NEW:     Added NextGEN Gallery images to RankMath SEO's sitemaps.
