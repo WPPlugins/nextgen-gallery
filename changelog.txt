@@ -1,6 +1,9 @@
 NextGEN Gallery
 by Imagely
 
+= V3.38  - 09.13.2023 =
+* Fixed:   Prevent template files from existing outside of the site document root, WP_CONTENT_DIR, or WP_PLUGIN_DIR
+
 = V3.37  - 05.05.2023 =
 * Fixed:   A fatal error was thrown when uploading images' whose 'Flash' EXIF field is an array instead of the integer it should be.
 * Fixed:   Correcting a possible error in our RankMath SEO compatibility.
