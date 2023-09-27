@@ -1,6 +1,11 @@
 NextGEN Gallery
 by Imagely
 
+= V3.41  - 09.27.2023 =
+* Fixed:   NextGEN 3.39 could generate a fatal error when viewing a gallery hosted on IIS.
+* Fixed:   NextGEN 3.39 could not accept uploads from the LightRoom plugin.
+* Fixed:   NextGEN 3.39 could generate a PHP exception when using custom template paths.
+
 = V3.39  - 09.13.2023 =
 * Fixed:   Prevent template files from existing outside of the site document root, WP_CONTENT_DIR, or WP_PLUGIN_DIR
 

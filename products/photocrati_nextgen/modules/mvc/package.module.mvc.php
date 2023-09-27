@@ -408,7 +408,7 @@ class C_MVC_View extends C_Component
             return FALSE;
         }
         // Filename must end with ".php"
-        if (substr_compare($filename, '.php', -3) === 0) {
+        if (substr_compare($filename, '.php', -strlen('.php')) !== 0) {
             return FALSE;
         }
         return TRUE;
@@ -526,8 +526,10 @@ class C_MVC_View extends C_Component
         if (!$module) {
             list($path, $module) = $fs->parse_formatted_path($path);
         }
-        // Append the suffix
-        $path = $path . '.php';
+        // Filename must end with '.php', but do not repeat it
+        if (substr_compare($path, '.php', -strlen('.php')) !== 0) {
+            $path = $path . '.php';
+        }
         // First check if the template is in the override dir
         if (!($retval = $this->object->get_template_override_abspath($module, $path))) {
             $retval = $fs->join_paths($this->object->get_registry()->get_module_dir($module), $settings->mvc_template_dirname, $path);

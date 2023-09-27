@@ -2,7 +2,7 @@
 Contributors: photocrati, imagely
 Tags: wordpress gallery plugin, gallery, nextgen, nextgen gallery, photo gallery, image gallery, photography, slideshow, images, photo, photo album, watermark
 Requires at least: 5.5.4
-Stable tag: 3.39
+Stable tag: 3.41
 Tested up to: 6.3.1
 License: GPLv3
 Requires PHP: 5.6
@@ -178,6 +178,11 @@ For more information, feel free to visit the official website for the NextGEN Ga
 
 
 == Changelog ==
+
+= V3.41  - 09.27.2023 =
+* Fixed:   NextGEN 3.39 could generate a fatal error when viewing a gallery hosted on IIS.
+* Fixed:   NextGEN 3.39 could not accept uploads from the LightRoom plugin.
+* Fixed:   NextGEN 3.39 could generate a PHP exception when using custom template paths.
 
 = V3.39  - 09.13.2023 =
 * Fixed:   Prevent template files from existing outside of the site document root, WP_CONTENT_DIR, or WP_PLUGIN_DIR

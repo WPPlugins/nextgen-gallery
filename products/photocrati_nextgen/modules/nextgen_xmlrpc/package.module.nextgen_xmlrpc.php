@@ -653,9 +653,9 @@ class C_NextGen_API extends C_Component
     {
         $fs = C_Fs::get_instance();
         $root = $fs->get_document_root('galleries');
+        $tmp = sys_get_temp_dir();
         $filename = str_replace('\\', '/', $filename);
-        // If $filename begins with a / it must be a path inside the site document root or WP_CONTENT_DIR
-        if (0 === strpos($filename, '/') && 0 !== strpos($root, $filename)) {
+        if (0 === strpos($filename, '/') && (strncmp($filename, $root, strlen($root)) !== 0 && strncmp($filename, $tmp, strlen($tmp)) !== 0)) {
             return FALSE;
         }
         // Do not allow phar:// streams, and block ".phar" filenames as well
