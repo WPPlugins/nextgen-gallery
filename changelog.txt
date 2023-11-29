@@ -1,6 +1,11 @@
 NextGEN Gallery
 by Imagely
 
+= V3.50  - 11.29.2023 =
+* IMPORTANT: Support for PHP 5.6 and lower has been discontinued. If you are running PHP 5.6 or lower, you MUST upgrade PHP before installing NextGen 3.5.0. Failure to do that will disable NextGen core functionality.
+* Updated: Major refactor of the plugin to support future improvements! Note: This release Requires at least PHP 7.0. 
+* Fixed:   We closed some issues affecting Lightroom users
+
 = V3.41  - 09.27.2023 =
 * Fixed:   NextGEN 3.39 could generate a fatal error when viewing a gallery hosted on IIS.
 * Fixed:   NextGEN 3.39 could not accept uploads from the LightRoom plugin.

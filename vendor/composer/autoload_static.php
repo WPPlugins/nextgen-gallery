@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticIniteaa111ec4efb7f2dac8558c2825639f9
+class ComposerStaticInit63bdd326171bd6ca2937de940dcb99aa
 {
     public static $files = array (
         '2cffec82183ee1cea088009cef9a6fc3' => __DIR__ . '/..' . '/ezyang/htmlpurifier/library/HTMLPurifier.composer.php',
@@ -28,8 +28,8 @@ class ComposerStaticIniteaa111ec4efb7f2dac8558c2825639f9
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixesPsr0 = ComposerStaticIniteaa111ec4efb7f2dac8558c2825639f9::$prefixesPsr0;
-            $loader->classMap = ComposerStaticIniteaa111ec4efb7f2dac8558c2825639f9::$classMap;
+            $loader->prefixesPsr0 = ComposerStaticInit63bdd326171bd6ca2937de940dcb99aa::$prefixesPsr0;
+            $loader->classMap = ComposerStaticInit63bdd326171bd6ca2937de940dcb99aa::$classMap;
 
         }, null, ClassLoader::class);
     }

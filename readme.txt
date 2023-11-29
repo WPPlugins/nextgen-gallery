@@ -2,10 +2,10 @@
 Contributors: photocrati, imagely
 Tags: wordpress gallery plugin, gallery, nextgen, nextgen gallery, photo gallery, image gallery, photography, slideshow, images, photo, photo album, watermark
 Requires at least: 5.5.4
-Stable tag: 3.41
-Tested up to: 6.3.1
+Stable tag: 3.50
+Tested up to: 6.4.1
 License: GPLv3
-Requires PHP: 5.6
+Requires PHP: 7.0
 
 The most popular WordPress gallery plugin and one of the most popular plugins of all time with over 31 million downloads.
 
@@ -40,7 +40,7 @@ https://www.youtube.com/embed/ePnYGQX0Lf8
 *<a href="https://www.imagely.com/wordpress-gallery-plugin/digital-download-demo/" target="_blank">Digital Downloads</a><br>
 *<a href="https://www.imagely.com/wordpress-gallery-plugin/pro-mosaic-gallery/" target="_blank">Pro Mosaic Gallery</a><br>
 *<a href="https://www.imagely.com/wordpress-gallery-plugin/pro-masonry-gallery/" target="_blank">Pro Masonry Gallery</a><br>
-*<a href="https://www.imagely.com/wordpress-gallery-plugin/pro-tiled-gallery/" target="_blank">Pro Tiled Gallery</a><br>
+*<a href="https://www.imagely.com/wordpress-gallery-plugin/pro-tiled-gallery/" target="_blank">Pro Tile Gallery</a><br>
 *<a href="https://www.imagely.com/wordpress-gallery-plugin/pro-filmstrip-gallery/" target="_blank">Pro Filmstrip Gallery</a><br>
 *<a href="https://www.imagely.com/wordpress-gallery-plugin/pro-film-gallery/" target="_blank">Pro Film Gallery</a><br>
 *<a href="https://www.imagely.com/wordpress-gallery-plugin/pro-lightbox-demo/" target="_blank">Pro Lightbox</a><br>
@@ -178,6 +178,11 @@ For more information, feel free to visit the official website for the NextGEN Ga
 
 
 == Changelog ==
+
+= V3.50  - 11.29.2023 =
+* IMPORTANT: Support for PHP 5.6 and lower has been discontinued. If you are running PHP 5.6 or lower, you MUST upgrade PHP before installing NextGen 3.5.0. Failure to do that will disable NextGen core functionality.
+* Updated: Major refactor of the plugin to support future improvements! Note: This release Requires at least PHP 7.0. 
+* Fixed:   We closed some issues affecting Lightroom users
 
 = V3.41  - 09.27.2023 =
 * Fixed:   NextGEN 3.39 could generate a fatal error when viewing a gallery hosted on IIS.
