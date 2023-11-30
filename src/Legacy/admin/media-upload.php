@@ -288,7 +288,7 @@ function media_upload_nextgen_form( $errors ) {
 			$picture    = nggdb::find_image( $picid );
 			$dimensions = $storage->get_image_dimensions( $picid, 'thumb' );
 			extract( $dimensions );
-			$thumb_url = $storage->get_thumb_url( $picid );
+			$thumb_url = $storage->get_image_url( $picid, 'thumb' );
 			?>
 
 			<div id='media-item-<?php echo $picid; ?>' class='media-item preloaded'>
@@ -298,7 +298,7 @@ function media_upload_nextgen_form( $errors ) {
 			<div class='filename new'><?php echo ( empty( $picture->alttext ) ) ? wp_html_excerpt( esc_html( $picture->filename ), 60 ) : stripslashes( wp_html_excerpt( esc_html( $picture->alttext ), 60 ) ); ?></div>
 			<table class='slidetoggle describe startclosed'><tbody>
 				<tr class="thumb">
-					<td rowspan='4'><img class='thumbnail' alt='<?php echo esc_attr( $picture->alttext ); ?>' src='<?php echo esc_attr( $picture->thumbURL ); ?>'/></td>
+					<td rowspan='4'><img class='thumbnail' alt='<?php echo esc_attr( $picture->alttext ); ?>' src='<?php echo esc_url( $thumb_url ); ?>'/></td>
 					<td><?php esc_html_e( 'Image ID:', 'nggallery' ); ?><?php echo $picid; ?></td>
 				</tr>
 				<tr><td><?php echo esc_html( $picture->filename ); ?></td></tr>

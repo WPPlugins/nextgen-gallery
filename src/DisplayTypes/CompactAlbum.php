@@ -44,6 +44,10 @@ class CompactAlbum extends SharedController {
 		);
 	}
 
+	public function get_template_directory_name(): string {
+		return 'CompactAlbum';
+	}
+
 	public function install( $reset = false ) {
 		$this->install_display_type(
 			NGG_BASIC_COMPACT_ALBUM,

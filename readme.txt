@@ -2,7 +2,7 @@
 Contributors: photocrati, imagely
 Tags: wordpress gallery plugin, gallery, nextgen, nextgen gallery, photo gallery, image gallery, photography, slideshow, images, photo, photo album, watermark
 Requires at least: 5.5.4
-Stable tag: 3.50
+Stable tag: 3.52
 Tested up to: 6.4.1
 License: GPLv3
 Requires PHP: 7.0
@@ -178,6 +178,13 @@ For more information, feel free to visit the official website for the NextGEN Ga
 
 
 == Changelog ==
+
+= V3.52  - 11.30.2023 =
+* Fixed:   A potential fatal error caused by accessing NextGEN Pro constants before they are defined.
+* Fixed:   Compatibility with ARI Fancy Lightbox & Imagify, both could generate a fatal exception since 3.50.
+* Fixed:   Paths to non-default template files were being calculated incorrectly, causing the incorrect template to display.
+* Fixed:   Some bulk actions in the Manage Gallery page were broken by the last release.
+* Fixed:   Users of PHP 7 and WordPress 5.8 or older could experience a fatal error due to the use of str_contains().
 
 = V3.50  - 11.29.2023 =
 * IMPORTANT: Support for PHP 5.6 and lower has been discontinued. If you are running PHP 5.6 or lower, you MUST upgrade PHP before installing NextGen 3.5.0. Failure to do that will disable NextGen core functionality.

@@ -153,6 +153,10 @@ class Slideshow extends ParentController {
 		return StaticAssets::get_url( 'Slideshow/slideshow_preview.jpg' );
 	}
 
+	public function get_template_directory_name(): string {
+		return 'Slideshow';
+	}
+
 	public function get_default_settings() {
 		$settings = Settings::get_instance();
 		return \apply_filters(

@@ -44,6 +44,10 @@ class ExtendedAlbum extends SharedController {
 		);
 	}
 
+	public function get_template_directory_name(): string {
+		return 'ExtendedAlbum';
+	}
+
 	public function install( $reset = false ) {
 		$this->install_display_type(
 			NGG_BASIC_EXTENDED_ALBUM,

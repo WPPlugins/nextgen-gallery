@@ -453,10 +453,18 @@ class DisplayManager {
 		}
 
 		// Create an array of directories to scan.
-		$dirs = [
-			'default' => \C_NextGEN_Bootstrap::get_legacy_module_directory( $display_type->name ) . DIRECTORY_SEPARATOR . 'templates',
-			'custom'  => WP_CONTENT_DIR . DIRECTORY_SEPARATOR . 'ngg' . DIRECTORY_SEPARATOR . 'modules' . DIRECTORY_SEPARATOR . $display_type->name . DIRECTORY_SEPARATOR . 'templates',
-		];
+		$dirs = [];
+
+		if ( ControllerFactory::has_controller( $display_type->name ) ) {
+			$controller = ControllerFactory::get_controller( $display_type->name );
+			$dirs['default'] = $controller->get_template_directory_abspath();
+		}
+
+		if ( empty( $dirs['default'] ) ) {
+			$dirs['default'] = \C_NextGEN_Bootstrap::get_legacy_module_directory( $display_type->name ) . DIRECTORY_SEPARATOR . 'templates';
+		}
+
+		$dirs['custom'] = WP_CONTENT_DIR . DIRECTORY_SEPARATOR . 'ngg' . DIRECTORY_SEPARATOR . 'modules' . DIRECTORY_SEPARATOR . $display_type->name . DIRECTORY_SEPARATOR . 'templates';
 
 		/* Apply filters so third party devs can add directories for their templates */
 		$dirs = \apply_filters( 'ngg_display_type_template_dirs', $dirs, $display_type );

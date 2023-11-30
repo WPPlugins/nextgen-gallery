@@ -147,6 +147,10 @@ class TagCloud extends ParentController {
 		return StaticAssets::get_url( 'TagCloud/preview.gif' );
 	}
 
+	public function get_template_directory_name(): string {
+		return 'TagCloud';
+	}
+
 	public function get_default_settings() {
 		return \apply_filters(
 			'ngg_tag_cloud_default_settings',

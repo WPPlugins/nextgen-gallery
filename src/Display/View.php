@@ -24,6 +24,8 @@ class View {
 		// $template from the display type controller.
 		if ( isset( $params['displayed_gallery'] )
 		     && isset( $params['displayed_gallery']->display_type )
+		     && isset( $params['display_type_rendering'] )
+		     && $params['display_type_rendering']
 		     && ControllerFactory::has_controller( $params['displayed_gallery']->display_type ) ) {
 			$controller     = ControllerFactory::get_controller( $params['displayed_gallery']->display_type );
 			$this->template = $controller->get_display_type_view_abspath( $template, $params );

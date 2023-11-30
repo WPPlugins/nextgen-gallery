@@ -18,6 +18,11 @@ class Manager {
 	protected $gallery_mapper;
 	protected $image_mapper;
 
+	/**
+	 * Deprecated
+	 */
+	public $_image_mapper;
+
 	protected static $gallery_abspath_cache = [];
 	protected static $image_abspath_cache   = [];
 	protected static $image_url_cache       = [];
@@ -25,6 +30,14 @@ class Manager {
 	public function __construct() {
 		$this->gallery_mapper = GalleryMapper::get_instance();
 		$this->image_mapper   = ImageMapper::get_instance();
+
+		/**
+		 * Deprecated
+		 *
+		 * !!! TODO remove in a later release - imagify fix
+		*/
+		$this->object = $this;
+		$this->_image_mapper   = $this->image_mapper;
 	}
 
 	/**

@@ -494,7 +494,7 @@ function nggallery_manage_gallery_main() {
 	<div id="resize_images" style="display: none;">
 		<form id="form-resize-images" method="POST" accept-charset="utf-8">
 
-			<?php wp_nonce_field( 'ngg_thickbox_form' ); ?>
+			<?php wp_nonce_field( 'ngg_bulkgallery' ); ?>
 
 			<input type="hidden"
 					id="resize_images_imagelist"
@@ -558,7 +558,7 @@ function nggallery_manage_gallery_main() {
 				method="POST"
 				accept-charset="utf-8">
 
-			<?php wp_nonce_field( 'ngg_thickbox_form' ); ?>
+			<?php wp_nonce_field( 'ngg_bulkgallery' ); ?>
 
 			<input type="hidden"
 					id="new_thumbnail_imagelist"

@@ -196,7 +196,7 @@ class nggMediaRss {
 		$title     = html_entity_decode( stripslashes( $image->alttext ) );
 		$desc      = html_entity_decode( stripslashes( $image->description ) );
 		$image_url = $storage->get_image_url( $image );
-		$thumb_url = $storage->get_thumb_url( $image );
+		$thumb_url = $storage->get_image_url( $image, 'thumb' );
 
 		$thumbwidth  = 80;
 		$thumbheight = 80;

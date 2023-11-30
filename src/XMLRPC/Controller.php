@@ -116,7 +116,7 @@ class Controller {
 					if ( $this->_can_manage_gallery( $gallery ) ) {
 						$storage          = StorageManager::get_instance();
 						$image->imageURL  = $storage->get_image_url( $image, 'full', true );
-						$image->thumbURL  = $storage->get_thumb_url( $image, true );
+						$image->thumbURL  = $storage->get_image_url( $image, 'thumb' );;
 						$image->imagePath = $storage->get_image_abspath( $image );
 						$image->thumbPath = $storage->get_thumb_abspath( $image );
 						$retval           = $return_model ? $image : $image->get_entity();
@@ -224,7 +224,7 @@ class Controller {
 							$image            = is_int( $image ) ? ImageMapper::get_instance()->find( $image, true ) : $image;
 							$storage          = StorageManager::get_instance();
 							$image->imageURL  = $storage->get_image_url( $image );
-							$image->thumbURL  = $storage->get_thumb_url( $image );
+							$image->thumbURL  = $storage->get_image_url( $image, 'thumb' );
 							$image->imagePath = $storage->get_image_abspath( $image );
 							$image->thumbPath = $storage->get_thumb_abspath( $image );
 							$retval           = $image->get_entity();

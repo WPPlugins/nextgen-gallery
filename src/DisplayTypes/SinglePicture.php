@@ -189,6 +189,10 @@ class SinglePicture extends ParentController {
 		return StaticAssets::get_url( 'SinglePicture/preview.gif' );
 	}
 
+	public function get_template_directory_name(): string {
+		return 'SinglePicture';
+	}
+
 	public function get_default_settings() {
 		return \apply_filters(
 			'ngg_single_picture_default_settings',

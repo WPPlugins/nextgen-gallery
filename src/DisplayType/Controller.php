@@ -6,12 +6,11 @@ use Imagely\NGG\DataMappers\DisplayType as DisplayTypeMapper;
 use Imagely\NGG\DataMappers\Gallery as GalleryMapper;
 use Imagely\NGG\DataMappers\Image as ImageMapper;
 use Imagely\NGG\DataStorage\Manager as StorageManager;
-use Imagely\NGG\Display\LightboxManager;
 
 use Imagely\NGG\DataTypes\{DisplayType, DisplayedGallery, LegacyImage, LegacyImageCollection};
-use Imagely\NGG\Display\{DisplayManager, StaticAssets};
+use Imagely\NGG\Display\{DisplayManager, LightboxManager, StaticAssets};
 use Imagely\NGG\DisplayedGallery\{Renderer, TriggerManager};
-use Imagely\NGG\Util\{Router, Transient};
+use Imagely\NGG\Util\{Filesystem, Router, Transient};
 
 class Controller {
 
@@ -120,6 +119,17 @@ class Controller {
 		}
 
 		\do_action( 'ngg_display_type_controller_enqueue_frontend_resources', $displayed_gallery );
+	}
+
+	public function get_template_directory_name(): string {
+		return '';
+	}
+
+	/**
+	 * Allows the admin forms that display available templates to limit the selection to one directory.
+	 */
+	public function get_template_directory_abspath(): string {
+		return path_join( NGG_PLUGIN_DIR, 'templates' . DIRECTORY_SEPARATOR . $this->get_template_directory_name() );
 	}
 
 	public function get_preview_image_url() {
@@ -264,10 +274,10 @@ class Controller {
 			 * a key, which is used to distinguish it's "category".
 			 */
 
-			$fs = \Imagely\NGG\Util\Filesystem::get_instance();
+			$fs = Filesystem::get_instance();
 
 			/* Fetch array of template directories */
-			$dirs = \Imagely\NGG\Display\DisplayManager::get_display_type_view_dirs( $display_type_name );
+			$dirs = DisplayManager::get_display_type_view_dirs( $display_type_name );
 
 			// Add the missing "default" category name prefix to the template to make it more consistent to evaluate.
 			if ( strpos( $display_type_view, DIRECTORY_SEPARATOR ) === false ) {

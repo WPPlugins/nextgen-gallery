@@ -562,10 +562,11 @@ class nggManageGallery {
 	public function post_processor_galleries() {
 		global $ngg;
 
+		check_admin_referer( 'ngg_bulkgallery' );
+
 		// bulk update in a single gallery.
 		if ( isset( $_POST['bulkaction'] ) && isset( $_POST['doaction'] ) ) {
 
-			check_admin_referer( 'ngg_bulkgallery' );
 
 			switch ( $_POST['bulkaction'] ) {
 				case 'no_action';
@@ -633,8 +634,6 @@ class nggManageGallery {
 
 		if ( isset( $_POST['TB_bulkaction'] ) && isset( $_POST['TB_ResizeImages'] ) ) {
 
-			check_admin_referer( 'ngg_thickbox_form' );
-
 			// save the new values for the next operation.
 			$ngg->options['imgWidth']  = (int) $_POST['imgWidth'];
 			$ngg->options['imgHeight'] = (int) $_POST['imgHeight'];
@@ -647,8 +646,6 @@ class nggManageGallery {
 		}
 
 		if ( isset( $_POST['TB_bulkaction'] ) && isset( $_POST['TB_NewThumbnail'] ) ) {
-
-			check_admin_referer( 'ngg_thickbox_form' );
 
 			// save the new values for the next operation.
 			$settings = Settings::get_instance();
@@ -668,6 +665,8 @@ class nggManageGallery {
 
 	public function post_processor_images() {
 		global $wpdb, $ngg, $nggdb;
+
+		check_admin_referer( 'ngg_updategallery' );
 
 		// bulk update in a single gallery.
 		if ( isset( $_POST['bulkaction'] ) && isset( $_POST['doaction'] ) ) {
@@ -718,8 +717,6 @@ class nggManageGallery {
 
 		if ( isset( $_POST['TB_bulkaction'] ) && isset( $_POST['TB_ResizeImages'] ) ) {
 
-			check_admin_referer( 'ngg_thickbox_form' );
-
 			// save the new values for the next operation.
 			$ngg->options['imgWidth']  = (int) $_POST['imgWidth'];
 			$ngg->options['imgHeight'] = (int) $_POST['imgHeight'];
@@ -731,8 +728,6 @@ class nggManageGallery {
 		}
 
 		if ( isset( $_POST['TB_bulkaction'] ) && isset( $_POST['TB_NewThumbnail'] ) ) {
-
-			check_admin_referer( 'ngg_thickbox_form' );
 
 			// save the new values for the next operation.
 			$settings = Settings::get_instance();
@@ -747,8 +742,6 @@ class nggManageGallery {
 		}
 
 		if ( isset( $_POST['TB_bulkaction'] ) && isset( $_POST['TB_SelectGallery'] ) ) {
-
-			check_admin_referer( 'ngg_thickbox_form' );
 
 			$pic_ids  = explode( ',', $_POST['TB_imagelist'] );
 			$dest_gid = (int) $_POST['dest_gid'];
@@ -795,8 +788,6 @@ class nggManageGallery {
 		if ( isset( $_POST['TB_bulkaction'] ) && isset( $_POST['TB_EditTags'] ) ) {
 			// do tags update.
 
-			check_admin_referer( 'ngg_thickbox_form' );
-
 			// get the images list.
 			$pic_ids = explode( ',', $_POST['TB_imagelist'] );
 			$taglist = explode( ',', $_POST['taglist'] );
@@ -839,8 +830,6 @@ class nggManageGallery {
 		if ( isset( $_POST['updatepictures'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), 'ngg_updategallery' ) ) {
 			// Update pictures.
 			$success = false;
-
-			check_admin_referer( 'ngg_updategallery' );
 
 			if ( nggGallery::current_user_can( 'NextGEN Edit gallery options' ) && ! isset( $_GET['s'] ) ) {
 				$tags   = [ '<a>', '<abbr>', '<acronym>', '<address>', '<b>', '<base>', '<basefont>', '<big>', '<blockquote>', '<br>', '<br/>', '<caption>', '<center>', '<cite>', '<code>', '<col>', '<colgroup>', '<dd>', '<del>', '<dfn>', '<dir>', '<div>', '<dl>', '<dt>', '<em>', '<fieldset>', '<font>', '<h1>', '<h2>', '<h3>', '<h4>', '<h5>', '<h6>', '<hr>', '<i>', '<img>', '<ins>', '<label>', '<legend>', '<li>', '<menu>', '<noframes>', '<noscript>', '<ol>', '<optgroup>', '<option>', '<p>', '<pre>', '<q>', '<s>', '<samp>', '<select>', '<small>', '<span>', '<strike>', '<strong>', '<sub>', '<sup>', '<table>', '<tbody>', '<td>', '<tfoot>', '<th>', '<thead>', '<tr>', '<tt>', '<u>', '<ul>' ];
@@ -898,7 +887,6 @@ class nggManageGallery {
 
 		// Rescan folder.
 		if ( isset( $_POST['scanfolder'] ) ) {
-			check_admin_referer( 'ngg_updategallery' );
 
 			$gallerypath = $wpdb->get_var(
 				$wpdb->prepare(
@@ -914,7 +902,6 @@ class nggManageGallery {
 
 		// Add a new page.
 		if ( isset( $_POST['addnewpage'] ) ) {
-			check_admin_referer( 'ngg_updategallery' );
 
 			$parent_id     = esc_attr( $_POST['parent_id'] );
 			$gallery_title = esc_attr( $_POST['title'] );

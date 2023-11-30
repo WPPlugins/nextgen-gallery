@@ -351,7 +351,7 @@ function nggallery_picturelist( $controller ) {
 	<!-- #entertags -->
 	<div id="entertags" style="display: none;">
 		<form id="form-tags" method="POST" accept-charset="utf-8">
-			<?php wp_nonce_field( 'ngg_thickbox_form' ); ?>
+			<?php wp_nonce_field( 'ngg_updategallery' ); ?>
 			<input type="hidden" id="entertags_imagelist" name="TB_imagelist" value=""/>
 			<input type="hidden" id="entertags_bulkaction" name="TB_bulkaction" value=""/>
 			<input type="hidden" name="nggpage" value="manage-images"/>
@@ -386,7 +386,7 @@ function nggallery_picturelist( $controller ) {
 	<!-- #selectgallery -->
 	<div id="selectgallery" style="display: none;">
 		<form id="form-select-gallery" method="POST" accept-charset="utf-8">
-			<?php wp_nonce_field( 'ngg_thickbox_form' ); ?>
+			<?php wp_nonce_field( 'ngg_updategallery' ); ?>
 			<input type="hidden" id="selectgallery_imagelist" name="TB_imagelist" value=""/>
 			<input type="hidden" id="selectgallery_bulkaction" name="TB_bulkaction" value=""/>
 			<input type="hidden" name="nggpage" value="manage-images"/>
@@ -432,7 +432,7 @@ function nggallery_picturelist( $controller ) {
 	<!-- #resize_images -->
 	<div id="resize_images" style="display: none;">
 		<form id="form-resize-images" method="POST" accept-charset="utf-8">
-			<?php wp_nonce_field( 'ngg_thickbox_form' ); ?>
+			<?php wp_nonce_field( 'ngg_updategallery' ); ?>
 			<input type="hidden" id="resize_images_imagelist" name="TB_imagelist" value=""/>
 			<input type="hidden" id="resize_images_bulkaction" name="TB_bulkaction" value=""/>
 			<input type="hidden" name="nggpage" value="manage-images"/>
@@ -476,7 +476,7 @@ function nggallery_picturelist( $controller ) {
 	<!-- #new_thumbnail -->
 	<div id="new_thumbnail" style="display: none;">
 		<form id="form-new-thumbnail" method="POST" accept-charset="utf-8">
-			<?php wp_nonce_field( 'ngg_thickbox_form' ); ?>
+			<?php wp_nonce_field( 'ngg_updategallery' ); ?>
 			<input type="hidden" id="new_thumbnail_imagelist" name="TB_imagelist" value=""/>
 			<input type="hidden" id="new_thumbnail_bulkaction" name="TB_bulkaction" value=""/>
 			<input type="hidden" name="nggpage" value="manage-images"/>

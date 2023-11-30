@@ -12,10 +12,10 @@ if ( ! intval( $ajax_pagination ) ) {
 		<?php
 		$image_size = $storage->get_image_dimensions( $current_image, 'full' );
 		?>
-		<a href="<?php echo esc_attr( $storage->get_current_image_url( $current_image, 'full', true ) ); ?>"
+		<a href="<?php echo esc_attr( $storage->get_image_url( $current_image, 'full', true ) ); ?>"
 			title="<?php echo esc_attr( $current_image->description ); ?>"
-			data-src="<?php echo esc_attr( $storage->get_current_image_url( $current_image ) ); ?>"
-			data-thumbnail="<?php echo esc_attr( $storage->get_current_image_url( $current_image, 'thumb' ) ); ?>"
+			data-src="<?php echo esc_attr( $storage->get_image_url( $current_image ) ); ?>"
+			data-thumbnail="<?php echo esc_attr( $storage->get_image_url( $current_image, 'thumb' ) ); ?>"
 			data-current_image-id="<?php echo esc_attr( $current_image->{$current_image->id_field} ); ?>"
 			data-title="<?php echo esc_attr( $current_image->alttext ); ?>"
 			data-description="<?php echo esc_attr( stripslashes( $current_image->description ) ); ?>"
@@ -23,7 +23,7 @@ if ( ! intval( $ajax_pagination ) ) {
 			<?php echo $effect_code; ?>>
 			<img title="<?php echo esc_attr( $current_image->alttext ); ?>"
 				alt="<?php echo esc_attr( $current_image->alttext ); ?>"
-				src="<?php echo esc_attr( $storage->get_current_image_url( $current_image, 'full' ) ); ?>"
+				src="<?php echo esc_attr( $storage->get_image_url( $current_image, 'full' ) ); ?>"
 				width="<?php echo esc_attr( $image_size['width'] ); ?>"
 				height="<?php echo esc_attr( $image_size['height'] ); ?>"
 				style="max-width: <?php print esc_attr( $image_size['width'] ); ?>px;"/>
@@ -35,7 +35,7 @@ if ( ! intval( $ajax_pagination ) ) {
 			<?php
 
 			$application = \Imagely\NGG\Util\Router::get_instance()->get_routed_app();
-			$controller  = new \Imagely\NGG\DisplayType\Controller();
+			$controller  = new \Imagely\NGG\DisplayTypes\Thumbnails();
 
 			for ( $i = 0; $i < count( $images ); $i++ ) {
 				$image      = $images[ $i ];

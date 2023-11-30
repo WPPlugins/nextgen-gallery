@@ -220,6 +220,10 @@ class ImageBrowser extends ParentController {
 		);
 	}
 
+	public function get_template_directory_name(): string {
+		return 'ImageBrowser';
+	}
+
 	public function install( $reset = false ) {
 		$this->install_display_type(
 			NGG_BASIC_IMAGEBROWSER,

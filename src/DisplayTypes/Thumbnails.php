@@ -3,11 +3,11 @@
 namespace Imagely\NGG\DisplayTypes;
 
 use Imagely\NGG\DataStorage\Manager as StorageManager;
-use Imagely\NGG\DataTypes\DisplayedGallery;
 use Imagely\NGG\DisplayType\Controller as ParentController;
-use Imagely\NGG\Display\StaticAssets;
-use Imagely\NGG\Display\View;
 use Imagely\NGG\DynamicThumbnails\Manager as ThumbnailsManager;
+
+use Imagely\NGG\DataTypes\DisplayedGallery;
+use Imagely\NGG\Display\{StaticAssets, View};
 use Imagely\NGG\Settings\Settings;
 use Imagely\NGG\Util\Router;
 
@@ -211,7 +211,7 @@ class Thumbnails extends ParentController {
 				$view = new View(
 					'Thumbnails/index',
 					$params,
-					'photocrati-nextgen_basic_gallery#thumbnails#index'
+					'photocrati-nextgen_basic_gallery#thumbnails/index'
 				);
 
 				return $view->render( $return );
@@ -319,6 +319,10 @@ class Thumbnails extends ParentController {
 				'ngg_triggers_display'        => 'never',
 			]
 		);
+	}
+
+	public function get_template_directory_name(): string {
+		return 'Thumbnails';
 	}
 
 	public function install( $reset = false ) {
