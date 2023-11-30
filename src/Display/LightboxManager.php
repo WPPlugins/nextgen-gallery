@@ -140,7 +140,7 @@ class LightboxManager {
 	 * @param Lightbox $lightbox
 	 * @return void
 	 */
-	public function register( $name, Lightbox $lightbox ) {
+	public function register( $name, $lightbox ) {
 		$lightbox->name            = $name;
 		$this->lightboxes[ $name ] = $lightbox;
 	}

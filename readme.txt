@@ -2,7 +2,7 @@
 Contributors: photocrati, imagely
 Tags: wordpress gallery plugin, gallery, nextgen, nextgen gallery, photo gallery, image gallery, photography, slideshow, images, photo, photo album, watermark
 Requires at least: 5.5.4
-Stable tag: 3.52
+Stable tag: 3.53
 Tested up to: 6.4.1
 License: GPLv3
 Requires PHP: 7.0
@@ -114,7 +114,7 @@ Yup, NextGEN is a popular and well-established WordPress gallery plugin, and has
 
 = Are the photo galleries flash based? =
 
-Nope, we use no flash elements. 
+Nope, we use no flash elements.
 
 
 = Are the galleries mobile friendly? =
@@ -154,7 +154,7 @@ Yes, you can use pagination when displaying thumbnail galleries. And you can adj
 
 = Can I customize the lightbox? =
 
-Yes, the lightbox can be configured with multiple options directly from the Dashboard, and there are multiple CSS styles which can be applied and modified as well. If you want even more options, consider upgrading to NextGEN Pro and useing the NextGEN Pro lightbox. 
+Yes, the lightbox can be configured with multiple options directly from the Dashboard, and there are multiple CSS styles which can be applied and modified as well. If you want even more options, consider upgrading to NextGEN Pro and useing the NextGEN Pro lightbox.
 
 
 = Can I add HTML to photo captions? =
@@ -179,6 +179,9 @@ For more information, feel free to visit the official website for the NextGEN Ga
 
 == Changelog ==
 
+= V3.53  - 11.30.2023 =
+* Fixed:   A potential conflict with NextGEN Pro Lightbox.
+
 = V3.52  - 11.30.2023 =
 * Fixed:   A potential fatal error caused by accessing NextGEN Pro constants before they are defined.
 * Fixed:   Compatibility with ARI Fancy Lightbox & Imagify, both could generate a fatal exception since 3.50.
@@ -188,7 +191,7 @@ For more information, feel free to visit the official website for the NextGEN Ga
 
 = V3.50  - 11.29.2023 =
 * IMPORTANT: Support for PHP 5.6 and lower has been discontinued. If you are running PHP 5.6 or lower, you MUST upgrade PHP before installing NextGen 3.5.0. Failure to do that will disable NextGen core functionality.
-* Updated: Major refactor of the plugin to support future improvements! Note: This release Requires at least PHP 7.0. 
+* Updated: Major refactor of the plugin to support future improvements! Note: This release Requires at least PHP 7.0.
 * Fixed:   We closed some issues affecting Lightroom users
 
 = V3.41  - 09.27.2023 =
@@ -321,7 +324,7 @@ For more information, feel free to visit the official website for the NextGEN Ga
 * Fixed:   Tooltips are illegible (1172)
 * Fixed:   PHP foreach warning (1173)
 
-= V3.9.1 - 03.29.2021 = 
+= V3.9.1 - 03.29.2021 =
 * Fixed:   C_Dynamic_Stylesheet_Controller error
 * Fixed:   Galleries not displaying
 
@@ -1517,7 +1520,7 @@ Fixed:     Match legacy behaviour when changing gallery path, i.e. don't move fi
 * FIXED:   Misc PHP warnings, errors, in gallery plugin
 
 = V1.9.13 - 06.11.2013 =
-* NEW:     Slideshow galleries are now centered to their content area     
+* NEW:     Slideshow galleries are now centered to their content area
 * Secured: Ensure that only logged in users can upload images via plugin
 * Fixed:   Import date is preserved are no longer Jan 1 1970
 * Fixed:   Removed mention of upgrade.php, which no longer exists

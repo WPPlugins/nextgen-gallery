@@ -1,6 +1,9 @@
 NextGEN Gallery
 by Imagely
 
+= V3.53  - 11.30.2023 =
+* Fixed:   A potential conflict with NextGEN Pro Lightbox.
+
 = V3.52  - 11.30.2023 =
 * Fixed:   A potential fatal error caused by accessing NextGEN Pro constants before they are defined.
 * Fixed:   Compatibility with ARI Fancy Lightbox & Imagify, both could generate a fatal exception since 3.50.
@@ -10,7 +13,7 @@ by Imagely
 
 = V3.50  - 11.29.2023 =
 * IMPORTANT: Support for PHP 5.6 and lower has been discontinued. If you are running PHP 5.6 or lower, you MUST upgrade PHP before installing NextGen 3.5.0. Failure to do that will disable NextGen core functionality.
-* Updated: Major refactor of the plugin to support future improvements! Note: This release Requires at least PHP 7.0. 
+* Updated: Major refactor of the plugin to support future improvements! Note: This release Requires at least PHP 7.0.
 * Fixed:   We closed some issues affecting Lightroom users
 
 = V3.41  - 09.27.2023 =
@@ -143,7 +146,7 @@ by Imagely
 * Fixed:   Tooltips are illegible (1172)
 * Fixed:   PHP foreach warning (1173)
 
-= V3.9.1 - 03.29.2021 = 
+= V3.9.1 - 03.29.2021 =
 * Fixed:   C_Dynamic_Stylesheet_Controller error
 * Fixed:   Galleries not displaying
 
@@ -1336,7 +1339,7 @@ Fixed:     Match legacy behaviour when changing gallery path, i.e. don't move fi
 * FIXED:   Misc PHP warnings, errors, in gallery plugin
 
 = V1.9.13 - 06.11.2013 =
-* NEW:     Slideshows are now centered to their content area     
+* NEW:     Slideshows are now centered to their content area
 * Secured: Ensure that only logged in users can upload images via plugin
 * Fixed:   Import date is preserved are no longer Jan 1 1970
 * Fixed:   Removed mention of upgrade.php, which no longer exists

@@ -184,7 +184,11 @@ class Controller {
 		$retval   = '';
 		$lightbox = LightboxManager::get_instance()->get_selected();
 
-		if ( $lightbox->is_supported( $displayed_gallery ) ) {
+		if ( 'arifancybox' === $lightbox->name ) {
+			return apply_filters( 'ngg_effect_code', $lightbox->code, $displayed_gallery );
+		}
+
+		if ( $lightbox->is_supported( $displayed_gallery )  ) {
 			$retval = $lightbox->code;
 			$retval = str_replace( '%GALLERY_ID%', $displayed_gallery->id(), $retval );
 			$retval = str_replace( '%GALLERY_NAME%', $displayed_gallery->id(), $retval );
@@ -739,4 +743,5 @@ class Controller {
 	public function get_default_settings() {
 		return [];
 	}
+
 }
