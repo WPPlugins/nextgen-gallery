@@ -611,7 +611,7 @@ class nggManageGallery {
 		}
 		if ( isset( $_POST['addgallery'] ) && isset( $_POST['galleryname'] ) ) {
 
-			check_admin_referer( 'ngg_addgallery' );
+			check_admin_referer( 'ngg_bulkgallery' );
 
 			if ( ! nggGallery::current_user_can( 'NextGEN Add new gallery' ) ) {
 				wp_die( esc_html_e( 'Cheatin&#8217; uh?', 'nggallery' ) );

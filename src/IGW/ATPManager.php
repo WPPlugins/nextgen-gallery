@@ -272,6 +272,9 @@ class ATPManager {
 				[],
 				NGG_SCRIPT_VERSION
 			);
+			\wp_enqueue_style( 'nextgen_addgallery_page' );
+			\wp_enqueue_style( 'ngg_marketing_blocks_style' );
+			\wp_enqueue_style( 'uppy' );
 			\wp_enqueue_script( 'nextgen_admin_js' );
 			\wp_enqueue_style( 'nextgen_admin_css' );
 		}

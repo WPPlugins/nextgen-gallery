@@ -105,6 +105,16 @@ class LegacyTemplateLocator {
 	public function find( $template_name ) {
 		$template_abspath = false;
 
+		// Legacy templates may be an absolute path to a file that was moved in NextGEN 3.50. Here we remap the legacy
+		// path to the current one.
+		if ( false !== strpos( $template_name, 'nextgen-gallery/products/photocrati_nextgen/modules/ngglegacy' ) ) {
+			$template_name = str_replace(
+				'nextgen-gallery/products/photocrati_nextgen/modules/ngglegacy',
+				'nextgen-gallery/src/Legacy',
+				$template_name
+			);
+		}
+
 		// hook into the render feature to allow other plugins to include templates.
 		$custom_template = apply_filters( 'ngg_render_template', false, $template_name );
 

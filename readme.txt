@@ -2,7 +2,7 @@
 Contributors: photocrati, imagely
 Tags: wordpress gallery plugin, gallery, nextgen, nextgen gallery, photo gallery, image gallery, photography, slideshow, images, photo, photo album, watermark
 Requires at least: 5.5.4
-Stable tag: 3.53
+Stable tag: 3.54
 Tested up to: 6.4.1
 License: GPLv3
 Requires PHP: 7.0
@@ -178,6 +178,10 @@ For more information, feel free to visit the official website for the NextGEN Ga
 
 
 == Changelog ==
+
+= V3.54  - 12.01.2023 =
+* Fixed:   Assorted possible PHP warnings and notices with PHP 8.0+.
+* Fixed:   Compatibility with some 3rd party extensions.
 
 = V3.53  - 11.30.2023 =
 * Fixed:   A potential conflict with NextGEN Pro Lightbox.

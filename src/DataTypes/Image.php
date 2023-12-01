@@ -21,6 +21,7 @@ class Image extends Model {
 	public $pid;
 	public $post_id;
 	public $sortorder;
+	public $tags;
 	public $updated_at;
 
 	// TODO: remove this when get_pro_compat_level() >= 1.

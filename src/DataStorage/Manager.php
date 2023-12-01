@@ -18,10 +18,11 @@ class Manager {
 	protected $gallery_mapper;
 	protected $image_mapper;
 
-	/**
-	 * Deprecated
-	 */
+	/** @deprecated */
 	public $_image_mapper;
+
+	/** @deprecated */
+	public $object;
 
 	protected static $gallery_abspath_cache = [];
 	protected static $image_abspath_cache   = [];
@@ -32,10 +33,8 @@ class Manager {
 		$this->image_mapper   = ImageMapper::get_instance();
 
 		/**
-		 * Deprecated
-		 *
-		 * !!! TODO remove in a later release - imagify fix
-		*/
+		 * @TODO Remove in a later release - this fixes an issue with Imagify at the time of 3.50's release.
+		 */
 		$this->object = $this;
 		$this->_image_mapper   = $this->image_mapper;
 	}
@@ -1155,10 +1154,13 @@ class Manager {
 
 				if ( ! $retval && $dynthumbs && $dynthumbs->is_size_dynamic( $size ) ) {
 					$new_dims = $this->calculate_image_size_dimensions( $image, $size );
-					$retval   = [
-						'width'  => $new_dims['real_width'],
-						'height' => $new_dims['real_height'],
-					];
+					// Prevent a possible PHP warning if the sizes weren't calculated.
+					if ( isset ( $new_dims['real_width'] ) && isset ( $new_dims['real_height'] ) ) {
+						$retval   = [
+							'width'  => $new_dims['real_width'],
+							'height' => $new_dims['real_height'],
+						];
+					}
 				}
 			}
 		}
@@ -2845,5 +2847,32 @@ class Manager {
 		}
 
 		return $order_by;
+	}
+
+
+	/**
+	 * Gets the id of an image, regardless of whether an integer or object was passed as an argument.
+	 *
+	 * This method is, as of 3.50's release, used by EWWW and WP-SmushIt
+	 *
+	 * @param object|int $image_obj_or_id
+	 * @return null|int
+	 * @deprecated
+	 */
+	function _get_image_id($image_obj_or_id)
+	{
+		$retval = NULL;
+
+		$image_key = $this->_image_mapper->get_primary_key_column();
+		if (is_object($image_obj_or_id)) {
+			if (isset($image_obj_or_id->$image_key)) {
+				$retval = $image_obj_or_id->$image_key;
+			}
+		}
+		elseif (is_numeric($image_obj_or_id)) {
+			$retval = $image_obj_or_id;
+		}
+
+		return $retval;
 	}
 }

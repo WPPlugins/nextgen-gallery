@@ -2,7 +2,7 @@
 /**
  * Plugin Name: NextGEN Gallery
  * Description: The most popular gallery plugin for WordPress and one of the most popular plugins of all time with over 30 million downloads.
- * Version: 3.53
+ * Version: 3.54
  * Author: Imagely
  * Plugin URI: https://www.imagely.com/wordpress-gallery-plugin/nextgen-gallery/
  * Author URI: https://www.imagely.com
@@ -122,6 +122,10 @@ class C_NextGEN_Bootstrap {
 	public function __construct() {
 
 		if ( defined( 'NGG_ENABLE_SHUTDOWN_EXCEPTION_HANDLER' ) && NGG_ENABLE_SHUTDOWN_EXCEPTION_HANDLER ) {
+			set_exception_handler( __CLASS__ . '::shutdown' );
+		}
+		// NextGEN Pro still throws E_Clean_Exit rather than calling exit(), which must be handled by the shutdown handler.
+		elseif ( self::get_pro_api_version() < 4.0 && ( ! defined( 'NGG_DISABLE_SHUTDOWN_EXCEPTION_HANDLER' ) || ! NGG_DISABLE_SHUTDOWN_EXCEPTION_HANDLER ) ) {
 			set_exception_handler( __CLASS__ . '::shutdown' );
 		}
 
@@ -258,7 +262,6 @@ class C_NextGEN_Bootstrap {
 		class_alias( '\Imagely\NGG\DataMappers\Album', 'C_Album_Mapper' );
 		class_alias( '\Imagely\NGG\DataMappers\Gallery', 'C_Gallery_Mapper' );
 		class_alias( '\Imagely\NGG\DataMappers\Image', 'C_Image_Mapper' );
-		class_alias( '\Imagely\NGG\DataStorage\Manager', 'C_Gallery_Storage' );
 		class_alias( '\Imagely\NGG\DataStorage\MetaData', 'C_NextGen_Metadata' );
 		class_alias( '\Imagely\NGG\DataTypes\LegacyImage', 'C_Image_Wrapper' );
 		class_alias( '\Imagely\NGG\DataTypes\Lightbox', 'C_NGG_Lightbox' );
@@ -531,7 +534,13 @@ class C_NextGEN_Bootstrap {
 		//
 		// Nonce verification is not necessary here.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		if ( ! $force && empty( $_REQUEST['photocrati_ajax'] ) && ( self::get_pro_api_version() >= 4.0 && ! is_admin() ) || self::$pope_loaded ) {
+		if ( ! $force
+		     && empty( $_REQUEST['photocrati_ajax'] )
+		     && ( self::get_pro_api_version() >= 4.0 && ! is_admin() )
+		     && ! defined( 'EWWW_IMAGE_OPTIMIZER_VERSION' ) // EWWW uses I_Gallery_Storage.
+		     && ! defined( 'WP_SMUSH_VERSION' ) // WP_SMUSH_VERSION uses I_Gallery_Storage.
+		     && ! defined( 'IMAGIFY_VERSION' ) // Imagify adds their own mixin to C_Gallery_Storage.
+		     || self::$pope_loaded ) {
 			return;
 		}
 
@@ -920,7 +929,7 @@ class C_NextGEN_Bootstrap {
 		define( 'NGG_PRODUCT_DIR', implode( DIRECTORY_SEPARATOR, [ rtrim( NGG_PLUGIN_DIR, '/\\' ), 'products' ] ) );
 		define( 'NGG_MODULE_DIR', implode( DIRECTORY_SEPARATOR, [ rtrim( NGG_PRODUCT_DIR, '/\\' ), 'photocrati_nextgen', 'modules' ] ) );
 		define( 'NGG_PLUGIN_STARTED_AT', microtime() );
-		define( 'NGG_PLUGIN_VERSION', '3.53' );
+		define( 'NGG_PLUGIN_VERSION', '3.54' );
 
 		define( 'NGG_SCRIPT_VERSION', defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ? (string) mt_rand( 0, mt_getrandmax() ) : NGG_PLUGIN_VERSION );
 

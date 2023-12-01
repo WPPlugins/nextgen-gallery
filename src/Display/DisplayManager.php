@@ -461,7 +461,12 @@ class DisplayManager {
 		}
 
 		if ( empty( $dirs['default'] ) ) {
-			$dirs['default'] = \C_NextGEN_Bootstrap::get_legacy_module_directory( $display_type->name ) . DIRECTORY_SEPARATOR . 'templates';
+			// In case the module path cannot be determined, we must intervene here if the resulting string is just '/templates'
+			// which is a place where template files should not be stored.
+			$directory = \C_NextGEN_Bootstrap::get_legacy_module_directory( $display_type->name ) . DIRECTORY_SEPARATOR . 'templates';
+			if ( '/templates' !== $directory ) {
+				$dirs['default'] = $directory;
+			}
 		}
 
 		$dirs['custom'] = WP_CONTENT_DIR . DIRECTORY_SEPARATOR . 'ngg' . DIRECTORY_SEPARATOR . 'modules' . DIRECTORY_SEPARATOR . $display_type->name . DIRECTORY_SEPARATOR . 'templates';

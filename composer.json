@@ -14,7 +14,7 @@
     ],
     "require": {
         "imagely/pope-framework": "v0.18",
-        "ezyang/htmlpurifier": "^4.13"
+        "ezyang/htmlpurifier": "^4.17"
     },
     "require-dev": {
         "nikic/php-parser": "^4.12",

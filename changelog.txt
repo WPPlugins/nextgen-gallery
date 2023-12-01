@@ -1,6 +1,10 @@
 NextGEN Gallery
 by Imagely
 
+= V3.54  - 12.01.2023 =
+* Fixed:   Assorted possible PHP warnings and notices with PHP 8.0+.
+* Fixed:   Compatibility with some 3rd party extensions.
+
 = V3.53  - 11.30.2023 =
 * Fixed:   A potential conflict with NextGEN Pro Lightbox.
 

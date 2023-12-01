@@ -444,7 +444,7 @@ function nggallery_manage_gallery_main() {
 				method="POST"
 				accept-charset="utf-8">
 
-			<?php wp_nonce_field( 'ngg_addgallery' ); ?>
+			<?php wp_nonce_field( 'ngg_bulkgallery' ); ?>
 
 			<input type="hidden"
 					name="nggpage"
