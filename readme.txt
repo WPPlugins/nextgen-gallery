@@ -2,7 +2,7 @@
 Contributors: photocrati, imagely
 Tags: wordpress gallery plugin, gallery, nextgen, nextgen gallery, photo gallery, image gallery, photography, slideshow, images, photo, photo album, watermark
 Requires at least: 5.5.4
-Stable tag: 3.54
+Stable tag: 3.55
 Tested up to: 6.4.1
 License: GPLv3
 Requires PHP: 7.0
@@ -178,6 +178,9 @@ For more information, feel free to visit the official website for the NextGEN Ga
 
 
 == Changelog ==
+
+= V3.55  - 12.13.2023 =
+* Changed: Changing SweetAlert library version to prevent the interference on .ru sites.
 
 = V3.54  - 12.01.2023 =
 * Fixed:   Assorted possible PHP warnings and notices with PHP 8.0+.
