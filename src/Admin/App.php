@@ -37,40 +37,42 @@ class App {
 
 		$menu = 'imagely';
 
+		// Use NextGEN Gallery overview capability for main menu, matching legacy admin behavior
 		$this->hook_suffixes[] = add_menu_page(
 			__( 'Imagely', 'nggallery' ),
 			__( 'Imagely', 'nggallery' ) . $nav_append_count,
-			'manage_options', // TODO add custom capability.
+			'NextGEN Gallery overview',
 			$menu,
 			[ $this, 'render_settings_page' ],
 			plugins_url( 'assets/images/logo-icon.png', NGG_PLUGIN_FILE ),
 			10
 		);
 
+		// Use proper NextGEN capabilities for each menu item, matching legacy admin behavior
 		$sub_menus = [
 			[
 				'name'       => __( 'Galleries', 'nggallery' ),
-				'capability' => 'manage_options',
+				'capability' => 'NextGEN Manage gallery',
 				'menu_slug'  => $menu,
 			],
 			[
 				'name'       => __( 'Add New Gallery', 'nggallery' ),
-				'capability' => 'manage_options',
+				'capability' => 'NextGEN Upload images',
 				'menu_slug'  => "$menu&create_gallery=1",
 			],
 			[
 				'name'       => __( 'Edit Gallery', 'nggallery' ),
-				'capability' => 'manage_options',
+				'capability' => 'NextGEN Manage gallery',
 				'menu_slug'  => "$menu-add-new",
 			],
 			[
 				'name'       => __( 'Albums', 'nggallery' ),
-				'capability' => 'manage_options',
+				'capability' => 'NextGEN Edit album',
 				'menu_slug'  => "$menu-albums",
 			],
 			[
 				'name'       => __( 'Tags', 'nggallery' ),
-				'capability' => 'manage_options',
+				'capability' => 'NextGEN Manage tags',
 				'menu_slug'  => "$menu-tags",
 			],
 		];
@@ -80,24 +82,24 @@ class App {
 		if ( 'pro' === $pro_type ) {
 			$sub_menus[] = [
 				'name'       => __( 'eCommerce', 'nggallery' ),
-				'capability' => 'manage_options',
+				'capability' => 'NextGEN Change options',
 				'menu_slug'  => "$menu-ecommerce",
 			];
 		}
 
 		$sub_menus[] = [
 			'name'       => __( 'Settings', 'nggallery' ),
-			'capability' => 'manage_options',
+			'capability' => 'NextGEN Change options',
 			'menu_slug'  => "$menu-settings",
 		];
 		$sub_menus[] = [
 			'name'       => __( 'Layout Settings', 'nggallery' ),
-			'capability' => 'manage_options',
+			'capability' => 'NextGEN Change style',
 			'menu_slug'  => "$menu-layout-settings",
 		];
 		$sub_menus[] = [
 			'name'       => __( 'About Us', 'nggallery' ),
-			'capability' => 'manage_options',
+			'capability' => 'NextGEN Gallery overview',
 			'menu_slug'  => "$menu-about-us",
 		];
 
@@ -423,15 +425,16 @@ HTML;
 			return;
 		}
 
+		// Use same capability as main menu
 		add_submenu_page(
 			'imagely',
 			esc_html__( 'Upgrade to Pro', 'nggallery' ),
 			esc_html__( 'Upgrade to Pro', 'nggallery' ),
-			'manage_options',
+			'NextGEN Gallery overview',
 			esc_url( $this->get_utm_link( 'https://www.imagely.com/lite/', 'adminsidebar', 'unlockprosidebar' ) )
 		);
 
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( 'NextGEN Gallery overview' ) ) {
 			return;
 		}
 

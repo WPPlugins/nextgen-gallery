@@ -418,6 +418,19 @@ class GalleryREST {
 			);
 		}
 
+		// Check if user can view this gallery.
+		// Users can only view galleries they own unless they have "nextgen_edit_gallery_unowned" capability.
+		$current_user_id = get_current_user_id();
+		$can_manage      = ( (int) $current_user_id === (int) $gallery->author ) || Security::is_allowed( 'nextgen_edit_gallery_unowned' );
+
+		if ( ! $can_manage ) {
+			return new WP_Error(
+				'gallery_forbidden',
+				__( 'Sorry, you do not have permission to view this gallery', 'nggallery' ),
+				[ 'status' => 403 ]
+			);
+		}
+
 		return new WP_REST_Response( self::prepare_gallery_for_response( $gallery ), 200 );
 	}
 
@@ -614,6 +627,11 @@ class GalleryREST {
 			$thumbnail = $storage->get_image_url( $gallery->previewpic, 'thumb' );
 		}
 
+		// Check if current user can manage this gallery
+		// User can manage if they own it OR have "NextGEN Manage others gallery" capability
+		$current_user_id = get_current_user_id();
+		$can_manage      = ( (int) $current_user_id === (int) $gallery->author ) || Security::is_allowed( 'nextgen_edit_gallery_unowned' );
+
 		return [
 			'id'           => $gallery->gid,
 			'galleryTitle' => $gallery->title,
@@ -625,6 +643,8 @@ class GalleryREST {
 			'created'      => $gallery->date_created,
 			'modified'     => $gallery->date_modified,
 			'displayType'  => $gallery->display_type,
+			'canManage'    => $can_manage,
+			'author'       => $gallery->author,
 		];
 	}
 
