@@ -227,19 +227,21 @@ HTML;
 	 */
 	public static function get_imagely_app_data() {
 		return [
-			'nonce'            => wp_create_nonce( 'imagely-admin' ),
-			'nonce_preview'    => wp_create_nonce( 'ngg_preview_shortcode' ),
-			'restURL'          => esc_url_raw( rest_url() ),
-			'assetsURL'        => plugins_url( 'assets', NGG_PLUGIN_FILE ),
-			'home_url'         => esc_url_raw( get_home_url() ),
-			'adminUrl'         => esc_url_raw( admin_url() ),
-			'pluginPath'       => NGG_PLUGIN_DIR,
-			'plugin_url'       => esc_url_raw( trailingslashit( plugins_url( '', NGG_PLUGIN_FILE ) ) ),
-			'debug'            => self::is_debug(),
-			'proTypeInstalled' => self::get_pro_type_installed(),
-			'licenseData'      => self::get_license_data(),
-			'systemInfo'       => self::get_system_info(),
-			'enviraCdnConfig'  => self::get_cdn_config(),
+			'nonce'                    => wp_create_nonce( 'imagely-admin' ),
+			'nonce_preview'            => wp_create_nonce( 'ngg_preview_shortcode' ),
+			'restURL'                  => esc_url_raw( rest_url() ),
+			'assetsURL'                => plugins_url( 'assets', NGG_PLUGIN_FILE ),
+			'home_url'                 => esc_url_raw( get_home_url() ),
+			'adminUrl'                 => esc_url_raw( admin_url() ),
+			'pluginPath'               => NGG_PLUGIN_DIR,
+			'plugin_url'               => esc_url_raw( trailingslashit( plugins_url( '', NGG_PLUGIN_FILE ) ) ),
+			'debug'                    => self::is_debug(),
+			'proTypeInstalled'         => self::get_pro_type_installed(),
+			'licenseData'              => self::get_license_data(),
+			'systemInfo'               => self::get_system_info(),
+			'enviraCdnConfig'          => self::get_cdn_config(),
+			'canAccessRolesSettings'   => self::can_access_roles_settings(),
+			'canAccessLicenseSettings' => self::can_access_license_settings(),
 		];
 	}
 
@@ -408,6 +410,37 @@ HTML;
 			'enabled'       => $enabled,
 			'license_valid' => $license_valid,
 		];
+	}
+
+	/**
+	 * Check if current user can access roles and capabilities settings.
+	 *
+	 * @return bool
+	 */
+	public static function can_access_roles_settings() {
+		if ( ! is_super_admin() ) {
+			return false;
+		}
+
+		if ( ! is_multisite() ) {
+			return true;
+		}
+
+		$settings = \Imagely\NGG\Settings\Settings::get_instance();
+		return (bool) $settings->get( 'wpmuRoles' );
+	}
+
+	/**
+	 * Check if current user can access license settings.
+	 *
+	 * @return bool
+	 */
+	public static function can_access_license_settings() {
+		if ( ! is_multisite() ) {
+			return current_user_can( 'manage_options' );
+		}
+
+		return is_super_admin();
 	}
 
 	/**

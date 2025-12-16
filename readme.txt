@@ -2,7 +2,7 @@
 Contributors: photocrati, imagely
 Tags: gallery, wordpress gallery plugin, photo gallery, image gallery, slideshow
 Requires at least: 5.5.4
-Stable tag: 4.0.1
+Stable tag: 4.0.2
 Tested up to: 6.9
 License: GPLv3
 Requires PHP: 7.0
@@ -196,6 +196,12 @@ For more information, feel free to visit the official website for the NextGEN Ga
 
 
 == Changelog ==
+
+= V4.0.2 - 11.15.2025 =
+* Fixed: Missing thumbnails on the gallery edit page for some users
+* Fixed: Creating galleries from server subfolders
+* Fixed: User and capabilities page showing for all users
+
 = V4.0.1 - 12.10.2025 =
 * Fixed: Edit gallery user permissions
 
