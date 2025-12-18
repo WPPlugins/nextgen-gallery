@@ -11,6 +11,7 @@
 namespace Imagely\NGG\Admin;
 
 use Imagely\NGG\Admin\AMNotifications as Notifications;
+use Imagely\NGG\DisplayType\LegacyTemplateLocator;
 
 class App {
 	private $hook_suffixes = [];
@@ -242,7 +243,39 @@ HTML;
 			'enviraCdnConfig'          => self::get_cdn_config(),
 			'canAccessRolesSettings'   => self::can_access_roles_settings(),
 			'canAccessLicenseSettings' => self::can_access_license_settings(),
+			'legacyTemplates'          => self::get_legacy_templates(),
 		];
+	}
+
+	/**
+	 * Get available legacy templates organized by display type prefix.
+	 *
+	 * @return array Legacy templates grouped by prefix (gallery, imagebrowser, album, singlepic)
+	 */
+	public static function get_legacy_templates() {
+		$locator  = LegacyTemplateLocator::get_instance();
+		$prefixes = [ 'gallery', 'imagebrowser', 'album', 'singlepic' ];
+
+		$templates = [];
+
+		foreach ( $prefixes as $prefix ) {
+			$templates[ $prefix ] = [];
+
+			// Add default option first.
+			$templates[ $prefix ]['default'] = __( 'Default', 'nggallery' );
+
+			// Get templates for this prefix.
+			$found = $locator->find_all( $prefix );
+
+			foreach ( $found as $label => $files ) {
+				foreach ( $files as $file ) {
+					$filename                        = basename( $file );
+					$templates[ $prefix ][ $file ] = "{$label}: {$filename}";
+				}
+			}
+		}
+
+		return $templates;
 	}
 
 	/**
@@ -452,9 +485,9 @@ HTML;
 	public function add_upgrade_menu_item() {
 		global $submenu;
 
-		// Only add upgrade menu item if not Pro (show for lite, plus, and starter)
+		// Only add upgrade menu item for lite version (hide for pro, plus, and starter)
 		$pro_type = $this->get_pro_type_installed();
-		if ( 'pro' === $pro_type ) {
+		if ( 'lite' !== $pro_type ) {
 			return;
 		}
 
@@ -506,7 +539,7 @@ HTML;
 	 */
 	public function admin_inline_styles() {
 		$pro_type = $this->get_pro_type_installed();
-		if ( 'pro' === $pro_type ) {
+		if ( 'lite' !== $pro_type ) {
 			return;
 		}
 
@@ -528,7 +561,7 @@ HTML;
 	 */
 	public function admin_sidebar_target() {
 		$pro_type = $this->get_pro_type_installed();
-		if ( 'pro' === $pro_type ) {
+		if ( 'lite' !== $pro_type ) {
 			return;
 		}
 
