@@ -2,10 +2,10 @@
 Contributors: photocrati, imagely
 Tags: gallery, wordpress gallery plugin, photo gallery, image gallery, slideshow
 Requires at least: 5.5.4
-Stable tag: 4.0.3
+Stable tag: 4.0.4
 Tested up to: 6.9
 License: GPLv3
-Requires PHP: 7.0
+Requires PHP: 7.4
 
 The most popular gallery plugin that lets you create galleries and albums in seconds.
 

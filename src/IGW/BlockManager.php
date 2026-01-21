@@ -108,6 +108,13 @@ class BlockManager {
 		// Localize script with imagelyApp data
 		wp_localize_script( 'imagely-main-block-simple-editor-script', 'imagelyApp', $imagely_app_data );
 
+		// Load translations for the block script
+		wp_set_script_translations(
+			'imagely-main-block-simple-editor-script',
+			'nggallery',
+			NGG_PLUGIN_DIR . 'static/I18N'
+		);
+
 		// Add inline script for i18n
 		\wp_add_inline_script(
 			'imagely-main-block-simple-editor-script',
@@ -270,6 +277,13 @@ class BlockManager {
 				'imageRestUrl' => \rest_url( 'ngg/v1/admin/block/image/' ),
 				'restNonce'    => \wp_create_nonce( 'wp_rest' ),
 			]
+		);
+
+		// Load translations for the post-thumbnail script
+		\wp_set_script_translations(
+			'ngg-post-thumbnails',
+			'nggallery',
+			NGG_PLUGIN_DIR . 'static/I18N'
 		);
 	}
 }
