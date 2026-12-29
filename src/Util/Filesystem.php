@@ -299,17 +299,23 @@ class Filesystem {
 			return;
 		}
 
+		// The two branches were the wrong way round: $recursive built the flat iterator and the
+		// flat case built the recursive one. Only the flat cache/ directory is flushed today, so
+		// nothing misbehaved, but neither argument did what it says.
 		if ( $recursive ) {
-			$directory = new \DirectoryIterator( $directory );
-		} else {
 			$directory = new \RecursiveIteratorIterator(
-				new \RecursiveDirectoryIterator( $directory ),
+				// SKIP_DOTS: the iterator yields SplFileInfo, which has no isDot() to filter on.
+				new \RecursiveDirectoryIterator( $directory, \FilesystemIterator::SKIP_DOTS ),
 				\RecursiveIteratorIterator::CHILD_FIRST
 			);
+		} else {
+			$directory = new \FilesystemIterator( $directory );
 		}
 
 		if ( ! is_null( $regex ) ) {
-			$iterator = new \RegexIterator( $directory, $regex, \RecursiveRegexIterator::GET_MATCH );
+			// Matched against (string) SplFileInfo, the absolute path. GET_MATCH would hand the
+			// loop below match arrays instead of files.
+			$iterator = new \RegexIterator( $directory, $regex );
 		} else {
 			$iterator = $directory;
 		}
@@ -317,7 +323,7 @@ class Filesystem {
 		foreach ( $iterator as $file ) {
 			if ( $file->isFile() || $file->isLink() ) {
 				@unlink( $file->getPathname() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink, WordPress.PHP.NoSilencedErrors.Discouraged
-			} elseif ( $file->isDir() && ! $file->isDot() && $recursive ) {
+			} elseif ( $recursive && $file->isDir() ) {
 				@rmdir( $file->getPathname() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir, WordPress.PHP.NoSilencedErrors.Discouraged
 			}
 		}
@@ -342,5 +348,27 @@ class Filesystem {
 		// Remove images still in the DB whose gallery no longer exists.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
 		$wpdb->query( "DELETE FROM `{$wpdb->nggpictures}` WHERE `galleryid` NOT IN (SELECT `gid` FROM `{$wpdb->nggallery}`)" );
+	}
+
+	/**
+	 * Resolves the absolute path of an attachment's largest available file.
+	 *
+	 * WordPress downscales uploads above big_image_size_threshold and makes the
+	 * derivative the attached file, keeping the untouched upload beside it. Imports
+	 * want the untouched one, so ask for that first and fall back to the attached
+	 * file: for attachments that were never scaled, for non-images, and for
+	 * originals an optimization plugin has since deleted.
+	 *
+	 * @param int $attachment_id The attachment to resolve.
+	 * @return string|false
+	 */
+	public static function get_attachment_original_abspath( $attachment_id ) {
+		$abspath = wp_get_original_image_path( $attachment_id );
+
+		if ( ! $abspath || ! file_exists( $abspath ) ) {
+			$abspath = get_attached_file( $attachment_id );
+		}
+
+		return $abspath;
 	}
 }

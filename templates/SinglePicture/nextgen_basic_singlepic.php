@@ -4,14 +4,18 @@ if ( ! empty( $image ) ) {
 
 	$this->start_element( 'nextgen_gallery.gallery_container', 'container', $displayed_gallery );
 
-	$image_size = $storage->get_original_dimensions( $image );
+	$image_size = $storage->get_image_dimensions_or_default( $image, 'full' );
 
-	if ( null === $image_size ) {
-		$image_size['width']  = $image->meta_data['width'];
-		$image_size['height'] = $image->meta_data['height'];
+	// The stored pair can be missing, empty or zero (offloaded file, older or migrated meta).
+	if ( empty( $image_size['width'] ) || empty( $image_size['height'] ) ) {
+		$image_size = [
+			'width'  => is_array( $image->meta_data ) ? (int) ( $image->meta_data['width'] ?? 0 ) : 0,
+			'height' => is_array( $image->meta_data ) ? (int) ( $image->meta_data['height'] ?? 0 ) : 0,
+		];
 	}
 
-	$image_ratio = $image_size['width'] / $image_size['height'];
+	// With no resolvable aspect ratio, skip the derived constraint rather than divide by zero.
+	$image_ratio = $image_size['height'] > 0 ? $image_size['width'] / $image_size['height'] : 0;
 
 	$width  = isset( $settings['width'] ) ? $settings['width'] : null;
 	$height = isset( $settings['height'] ) ? $settings['height'] : null;

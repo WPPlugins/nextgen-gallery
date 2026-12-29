@@ -83,13 +83,58 @@ class App {
 			],
 		];
 
-		// eCommerce menu: Pro opens the full hub; Lite opens a static Pro-upsell page (the React
-		// app renders the right one). Lite uses manage_options since it has no config to gate.
-		$is_pro_ecommerce = ( 'pro' === $this->get_pro_type_installed() );
-		$sub_menus[]      = [
+		/*
+		 * eCommerce menu: Pro opens the full hub; Lite opens a static Pro-upsell page (the
+		 * React app renders the right one).
+		 *
+		 * manage_options for both tiers, because the hub's own REST routes require it:
+		 * "NextGEN Change options" is delegable to any role from the Roles screen below, so it
+		 * cannot govern the payment ledger, its customer PII, or the order hashes the
+		 * unauthenticated digital-download route takes as proof of purchase
+		 * (nextgen-gallery-pro#815). A menu at the delegable capability over routes needing
+		 * manage_options would 403 on every request.
+		 *
+		 * The settings route is deliberately NOT part of that: SettingsREST still resolves both
+		 * callbacks to "NextGEN Change options", because the Settings screen below is registered
+		 * at that capability and serves a delegated role for every non-commerce option. For a
+		 * caller without manage_options it redacts the admin-only keys (gateway credentials, both
+		 * licence-key spellings, the print-lab billing customer and the Bookings payment settings,
+		 * see SettingsREST::admin_only_setting_keys()) and refuses a write carrying one (#1196);
+		 * nextgen-gallery-pro#838 does the same on rest_request_after_callbacks /
+		 * rest_pre_dispatch for /imagely/v1/settings and /settings/global.
+		 *
+		 * Those two routes only. Still open, and none of it administrator-only:
+		 * - The classic eCommerce form mass-assigns every posted ecommerce[*] key at the
+		 *   delegable capability, so that screen can still CHANGE the credentials
+		 *   (nextgen-gallery-pro#816). Reading them back from it is closed by #838.
+		 * - get_license_data() below checks no capability, and get_imagely_app_data() is
+		 *   localized by TWO callers: this file's hub pages, and IGW\BlockManager, whose
+		 *   register_blocks() puts it on the block editor script that core enqueues for any
+		 *   edit_posts user. So a Contributor reads the key from post-new.php, and the fix has
+		 *   to land in get_license_data() itself - gating this file would leave that route
+		 *   open (#1161).
+		 * - Free's Other Options forms save the posted array whole into the same row, so that
+		 *   screen can still write any key, gateway credentials included (#1174).
+		 * - Pro prints the licence key into the Other Options markup at the same delegable
+		 *   capability, a separate route from #1161 (nextgen-gallery-pro#867).
+		 * - The gate ships in Pro, so without Pro the stored values are readable again (#1163).
+		 *
+		 * This is also where both halves sat before faa02189 moved the whole menu off
+		 * manage_options; the gallery, album, tag and style delegations that commit introduced
+		 * are deliberate and stay as they are.
+		 */
+		$sub_menus[] = [
 			'name'       => __( 'eCommerce', 'nggallery' ),
-			'capability' => $is_pro_ecommerce ? 'NextGEN Change options' : 'manage_options',
+			'capability' => 'manage_options',
 			'menu_slug'  => "$menu-ecommerce",
+		];
+
+		// Bookings is Pro-only; other installs open the upsell, so they need no NextGEN capability.
+		$is_pro_bookings = ( 'pro' === self::get_pro_type_installed() );
+		$sub_menus[]     = [
+			'name'       => __( 'Bookings', 'nggallery' ),
+			'capability' => $is_pro_bookings ? 'NextGEN Change options' : 'manage_options',
+			'menu_slug'  => "$menu-bookings",
 		];
 
 		$sub_menus[] = [
@@ -243,12 +288,7 @@ class App {
 		.imagely-wrap { margin: 0 !important; padding: 0 !important; overflow: hidden !important; }
 		#imagely-admin-app { overflow-y: auto !important; -webkit-overflow-scrolling: touch; }
 		</style>' : '';
-		$page      = <<<HTML
-{$embed_css}
-<div class="imagely-wrap">
-	<div id="imagely-admin-app"></div>
-</div>
-HTML;
+		$page      = $embed_css . "\n<div class=\"imagely-wrap\">\n\t<div id=\"imagely-admin-app\"></div>\n</div>";
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally outputting HTML.
 		echo $page;
@@ -280,6 +320,7 @@ HTML;
 			'enviraCdnConfig'           => self::get_cdn_config(),
 			'canAccessRolesSettings'    => self::can_access_roles_settings(),
 			'canAccessLicenseSettings'  => self::can_access_license_settings(),
+			'canAccessAbilities'        => self::can_access_abilities_settings(),
 			// Integers survive wp_localize_script better than booleans. canEditGalleryPath is authoritative in JS.
 			'is_multisite'              => is_multisite() ? 1 : 0,
 			'is_main_site'              => ( ! is_multisite() || is_main_site() ) ? 1 : 0,
@@ -289,7 +330,9 @@ HTML;
 				! is_multisite()
 				|| (bool) \Imagely\NGG\Settings\GlobalSettings::get_instance()->get( 'wpmuImportFolder', false )
 			) ? 1 : 0,
+			'uploadLimit'               => max( 1, (int) NGG_UPLOAD_LIMIT ),
 			'legacyTemplates'           => self::get_legacy_templates(),
+			'watermarkFonts'            => \Imagely\NGG\Util\Security::get_watermark_fonts(),
 		];
 
 		return apply_filters( 'ngg_imagely_app_data', $data );
@@ -368,7 +411,12 @@ HTML;
 			$license_key     = $licensing->get_license( $current_product );
 
 			if ( ! empty( $license_key ) ) {
-				$license_data['license_key'] = $license_key;
+				// This data is printed on the block editor and on hub pages a delegated role can
+				// open, so only a user who may manage the license gets the full key. Newer Pro
+				// masks it as well; this also covers an older Pro running with this version.
+				$license_data['license_key'] = self::can_access_license_settings()
+					? $license_key
+					: self::mask_license_key( $license_key );
 
 				// Get plugin level
 				$license_data['plugin_level'] = $pro_type;
@@ -416,6 +464,22 @@ HTML;
 	}
 
 	/**
+	 * Mask a license key down to its last four characters.
+	 *
+	 * The app only checks that a key is present and displays its last four characters, so both
+	 * still work. Masking an already masked key returns it unchanged.
+	 *
+	 * @param string $license_key License key.
+	 * @return string
+	 */
+	public static function mask_license_key( $license_key ) {
+		$license_key = (string) $license_key;
+		$shown       = strlen( $license_key ) > 4 ? substr( $license_key, -4 ) : '';
+
+		return str_repeat( '*', strlen( $license_key ) - strlen( $shown ) ) . $shown;
+	}
+
+	/**
 	 * Get system information for the admin app.
 	 *
 	 * @return array System information array
@@ -435,6 +499,12 @@ HTML;
 
 		// Reported as-is ("rows:<n>") when set; see the note on the field below.
 		$guard_deferred = (string) get_option( 'ngg_pictures_guard_deferred', '' );
+
+		// The migration's status only, never its recorded database error: this route is readable
+		// with the delegable 'NextGEN Change options' capability, and those errors can name the
+		// table prefix and the database account -- the reason upgrade_error_recorded below is a
+		// bare Yes/No too.
+		$guard_migration = \Imagely\NGG\Migrations\AddPicturesUniqueKey::get_status();
 
 		$system_info = [
 			// Existing fields
@@ -497,13 +567,14 @@ HTML;
 			'locale'                   => get_locale(),
 			'permalink_structure'      => get_option( 'permalink_structure', 'Default' ),
 
-			// Database schema state. The duplicate-image guard is deliberately not migrated onto
-			// existing pictures tables (#941), so on those sites it is simply absent -- and the
-			// only other record of that is the weekly check-in, which UsageTracking::hooks()
-			// skips unless the onboarding wizard ran and the licence is lite. Old installs are
-			// exactly the affected population and exactly the one that cannot report, so the
-			// deferral is surfaced here too, where a site owner or support can read it.
+			// Database schema state. An existing pictures table without the duplicate-image guard
+			// is recorded as deferred and handed to the #941 migration, and the only other record
+			// of either is the weekly check-in, which UsageTracking::hooks() skips unless the
+			// onboarding wizard ran and the licence is lite. Old installs are exactly the affected
+			// population and exactly the one that cannot report, so both are surfaced here too,
+			// where a site owner or support can read them.
 			'pictures_guard_deferred'  => '' !== $guard_deferred ? $guard_deferred : 'No',
+			'pictures_guard_migration' => '' !== $guard_migration ? $guard_migration : 'Not needed',
 			'schema_error_recorded'    => '' !== (string) get_option( 'ngg_schema_error', '' ) ? 'Yes' : 'No',
 			'upgrade_error_recorded'   => '' !== (string) get_option( 'ngg_upgrade_error', '' ) ? 'Yes' : 'No',
 
@@ -598,6 +669,16 @@ HTML;
 
 		$wpmu_roles = (bool) \Imagely\NGG\Settings\GlobalSettings::get_instance()->get( 'wpmuRoles' );
 		return $wpmu_roles && current_user_can( 'manage_options' );
+	}
+
+	/**
+	 * Check if current user can access the AI & MCP settings, which switch the gallery write
+	 * abilities on for this site.
+	 *
+	 * @return bool
+	 */
+	public static function can_access_abilities_settings() {
+		return current_user_can( 'manage_options' );
 	}
 
 	/**

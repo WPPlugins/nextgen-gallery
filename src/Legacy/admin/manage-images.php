@@ -40,9 +40,9 @@ function nggallery_picturelist( $controller ) {
 	$gallery_mapper = \Imagely\NGG\DataMappers\Gallery::get_instance();
 
 	if ( $is_search ) {
-		// fetch the imagelist.
+		// fetch the imagelist: search_images() already hydrated only the current page.
 		$picturelist            = $ngg->manage_page->search_result;
-		$total_number_of_images = count( $picturelist );
+		$total_number_of_images = $ngg->manage_page->search_total;
 
 		// we didn't set a gallery or a pagination.
 		$act_gid = 0;
@@ -80,7 +80,10 @@ function nggallery_picturelist( $controller ) {
 		$galSort    = $settings->get( 'galSort', false );
 		$galSortDir = $settings->get( 'galSortDir', false );
 		if ( $galSort && $galSortDir ) {
-			$image_mapper->order_by( $galSort, $galSortDir );
+			$natural_column = \Imagely\NGG\Util\NaturalSort::column( $galSort );
+			if ( ! $natural_column || ! \Imagely\NGG\Util\NaturalSort::apply( $image_mapper, $natural_column, $galSortDir ) ) {
+				$image_mapper->order_by( $galSort, $galSortDir );
+			}
 		}
 		$picturelist = $image_mapper->limit( $max, $start )->run_query();
 	}
@@ -154,6 +157,13 @@ function nggallery_picturelist( $controller ) {
 				<?php wp_nonce_field( 'ngg_updategallery' ); ?>
 				<input type="hidden" name="nggpage" value="manage-images"/>
 
+				<?php // Enter in a text field activates the form's first submit button, so keep the primary save action first. ?>
+				<input type="submit"
+						name="updatepictures"
+						value="<?php esc_attr_e( 'Save Changes', 'nggallery' ); ?>"
+						hidden
+						style="display: none;"/>
+
 				<!-- form#updategallery continues below end of if statement -->
 
 				<!-- div.ngg_page_content_main continues below end of if statement -->
@@ -177,6 +187,13 @@ function nggallery_picturelist( $controller ) {
 
 						<?php wp_nonce_field( 'ngg_updategallery' ); ?>
 						<input type="hidden" name="nggpage" value="manage-images"/>
+
+						<?php // Enter in a text field activates the form's first submit button, so keep the primary save action first. ?>
+						<input type="submit"
+								name="updatepictures"
+								value="<?php esc_attr_e( 'Save Changes', 'nggallery' ); ?>"
+								hidden
+								style="display: none;"/>
 
 						<?php if ( nggGallery::current_user_can( 'NextGEN Edit gallery options' ) ) : ?>
 

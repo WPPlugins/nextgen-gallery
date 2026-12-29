@@ -91,6 +91,41 @@ class LicenseHelper {
 	}
 
 	/**
+	 * Store a verified license key where the premium plugins read it.
+	 *
+	 * Writes the key, status and level options NextGEN Pro, Plus and Starter write when a key is
+	 * activated on their own License tab (LicenseActions::register_site_endpoint_call() in
+	 * nextgen-gallery-pro), so a key entered in the free plugin's "Activate License & Install"
+	 * form or the onboarding wizard is not lost once the premium plugin takes over. The License
+	 * tab needs all three to show the license as active. Expiration, brand and the last-check
+	 * time are left to the premium plugin's own license check.
+	 *
+	 * Only an active key is stored, as Pro does: verify_license_with_server() also accepts
+	 * inactive and disabled keys, and saving one of those would replace a working key and
+	 * lock features that check the license status.
+	 *
+	 * @param string $license_key  The verified license key.
+	 * @param array  $verification The result of verify_license_with_server().
+	 * @return bool False when nothing was stored: the key is not active, or the level is not a known premium product.
+	 */
+	public static function store_license( $license_key, $verification ) {
+		$level = $verification['level'] ?? '';
+
+		if ( 'active' !== ( $verification['status'] ?? '' ) || ! in_array( $level, [ 'pro', 'plus', 'starter' ], true ) ) {
+			return false;
+		}
+
+		// Read by Imagely\NGGPro\License\Manager::get_license().
+		update_option( 'photocrati_license_default', $license_key, false );
+		update_option( 'photocrati_license_product_photocrati-nextgen-' . $level, $license_key, false );
+
+		update_option( 'ngg_license_status_' . $level, 'active' );
+		update_option( 'ngg_license_level_' . $level, $level );
+
+		return true;
+	}
+
+	/**
 	 * Get download URL for the Pro plugin
 	 *
 	 * @param string $license_key The license key.
@@ -249,28 +284,76 @@ class LicenseHelper {
 	}
 
 	/**
+	 * Get the basename each premium product installs to from its release zip.
+	 *
+	 * Plus and Starter ship from the nextgen-gallery-pro repository with their own main file
+	 * (ngg-plus.php, ngg-starter.php), not a "nggallery-<product>.php" one like Pro.
+	 *
+	 * @return array<string, string> Product level => plugin basename, relative to the plugins directory.
+	 */
+	public static function get_product_basenames() {
+		return [
+			'pro'     => 'nextgen-gallery-pro/nggallery-pro.php',
+			'plus'    => 'nextgen-gallery-plus/ngg-plus.php',
+			'starter' => 'nextgen-gallery-starter/ngg-starter.php',
+		];
+	}
+
+	/**
+	 * Get the basename of the installed copy of a premium product, active or not.
+	 *
+	 * The canonical basename wins. Otherwise a plugin in any other directory is accepted when
+	 * both its main file and its Plugin Name header are the product's, which covers a release
+	 * zip uploaded after it was renamed or re-zipped ("nextgen-gallery-plus-2.5.3/ngg-plus.php").
+	 *
+	 * @param string $product The product level to look for (pro, plus, or starter).
+	 * @return string|false The plugin basename, or false when the product is not installed.
+	 */
+	public static function get_installed_product_basename( $product ) {
+		$basenames = self::get_product_basenames();
+		$names     = [
+			'pro'     => 'NextGEN Pro',
+			'plus'    => 'NextGEN Plus',
+			'starter' => 'NextGEN Starter',
+		];
+
+		if ( ! is_string( $product ) || ! isset( $basenames[ $product ] ) ) {
+			return false;
+		}
+
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		$all_plugins = get_plugins();
+
+		if ( isset( $all_plugins[ $basenames[ $product ] ] ) ) {
+			return $basenames[ $product ];
+		}
+
+		$main_file = basename( $basenames[ $product ] );
+
+		foreach ( $all_plugins as $basename => $plugin_data ) {
+			if (
+				false !== strpos( $basename, '/' )
+				&& basename( $basename ) === $main_file
+				&& ( $plugin_data['Name'] ?? '' ) === $names[ $product ]
+			) {
+				return $basename;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Check if a specific license level is already installed (active or inactive)
 	 *
 	 * @param string $product The product level to check (pro, plus, or starter).
 	 * @return bool True if installed (active or not), false otherwise.
 	 */
 	public static function is_product_installed( $product ) {
-		if ( ! function_exists( 'get_plugins' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/plugin.php';
-		}
-
-		$plugin_basenames = [
-			'pro'     => 'nextgen-gallery-pro/nggallery-pro.php',
-			'plus'    => 'nextgen-gallery-plus/nggallery-plus.php',
-			'starter' => 'nextgen-gallery-starter/nggallery-starter.php',
-		];
-
-		if ( ! isset( $plugin_basenames[ $product ] ) ) {
-			return false;
-		}
-
-		$all_plugins = get_plugins();
-		return isset( $all_plugins[ $plugin_basenames[ $product ] ] );
+		return false !== self::get_installed_product_basename( $product );
 	}
 
 	/**

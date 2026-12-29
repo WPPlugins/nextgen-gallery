@@ -99,7 +99,7 @@ class MetaData {
 		$this->file_path = Manager::get_instance()->get_image_abspath( $this->image );
 
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-		if ( ! @file_exists( $this->file_path ) ) {
+		if ( ! $this->file_path || ! @file_exists( $this->file_path ) ) {
 			return;
 		}
 
@@ -111,6 +111,11 @@ class MetaData {
 			if ( is_callable( 'exif_read_data' ) ) {
 				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 				$this->exif_data = @exif_read_data( $this->file_path, null, true );
+
+				// PHP's exif extension cannot parse the RIFF/WebP container: read the EXIF chunk ourselves.
+				if ( false === $this->exif_data && ! empty( $this->size['mime'] ) && 'image/webp' === $this->size['mime'] ) {
+					$this->exif_data = self::read_webp_exif( $this->file_path );
+				}
 			}
 
 			// stop here if we didn't need other meta data.
@@ -132,6 +137,96 @@ class MetaData {
 	}
 
 	/**
+	 * Reads the EXIF chunk of a WebP file and parses it as TIFF data.
+	 *
+	 * Only chunk headers are read, never the whole file.
+	 *
+	 * @param string $path Absolute path of a WebP file.
+	 * @return array|false EXIF sections as returned by exif_read_data(), FALSE when none can be read.
+	 */
+	public static function read_webp_exif( $path ) {
+		if ( ! is_string( $path ) || ! is_readable( $path ) ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged
+		$fh = @fopen( $path, 'rb' );
+		if ( ! $fh ) {
+			return false;
+		}
+
+		// phpcs:disable WordPress.WP.AlternativeFunctions
+		$payload = false;
+		$header  = fread( $fh, 12 );
+
+		if ( is_string( $header ) && 12 === strlen( $header ) && 'RIFF' === substr( $header, 0, 4 ) && 'WEBP' === substr( $header, 8, 4 ) ) {
+			$riff = unpack( 'V', substr( $header, 4, 4 ) );
+			$end  = $riff[1] + 8;
+			$pos  = 12;
+
+			while ( $pos + 8 <= $end ) {
+				if ( 0 !== fseek( $fh, $pos ) ) {
+					break;
+				}
+				$chunk = fread( $fh, 8 );
+				if ( ! is_string( $chunk ) || 8 !== strlen( $chunk ) ) {
+					break;
+				}
+				$size = unpack( 'V', substr( $chunk, 4, 4 ) )[1];
+				if ( $size < 0 ) {
+					// 32-bit PHP unpacks sizes above 0x7FFFFFFF as negative; stop instead of looping.
+					break;
+				}
+
+				if ( 'EXIF' === substr( $chunk, 0, 4 ) ) {
+					// Bound the read: EXIF is small, never trust a huge declared size.
+					if ( $size > 0 && $size <= 4194304 && $pos + 8 + $size <= $end ) {
+						$data = fread( $fh, $size );
+						if ( is_string( $data ) && strlen( $data ) === $size ) {
+							$payload = $data;
+						}
+					}
+					break;
+				}
+
+				$next = $pos + 8 + $size + ( $size & 1 );
+				if ( $next <= $pos ) {
+					break;
+				}
+				$pos = $next;
+			}
+		}
+		fclose( $fh );
+		// phpcs:enable WordPress.WP.AlternativeFunctions
+
+		if ( false === $payload ) {
+			return false;
+		}
+
+		// Some writers prefix the TIFF block with the JPEG "Exif\0\0" marker.
+		if ( "Exif\0\0" === substr( $payload, 0, 6 ) ) {
+			$payload = substr( $payload, 6 );
+		}
+
+		// Only hand a real TIFF header to exif_read_data(); anything else just raises warnings.
+		if ( "II*\0" !== substr( $payload, 0, 4 ) && "MM\0*" !== substr( $payload, 0, 4 ) ) {
+			return false;
+		}
+
+		$stream = fopen( 'php://memory', 'r+b' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		if ( ! $stream ) {
+			return false;
+		}
+		fwrite( $stream, $payload ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		rewind( $stream );
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$exif = is_callable( 'exif_read_data' ) ? @exif_read_data( $stream, null, true ) : false;
+		fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+		return $exif;
+	}
+
+	/**
 	 * Return the saved metadata from the database.
 	 *
 	 * @since 1.4.0
@@ -149,7 +244,7 @@ class MetaData {
 
 		// return one element if requested.
 		if ( $key ) {
-			return $meta[ $key ];
+			return $this->maybe_escape( $meta[ $key ] );
 		}
 
 		// removed saved parameter we don't need that to show.
@@ -163,11 +258,7 @@ class MetaData {
 		}
 
 		// on request sanitize the output.
-		if ( $this->sanitize == true ) {
-			array_walk( $meta, 'esc_html' );
-		}
-
-		return $meta;
+		return $this->maybe_escape( $meta );
 	}
 
 	/**
@@ -191,10 +282,13 @@ class MetaData {
 				$exif = $this->exif_data['EXIF'];
 
 				if ( ! empty( $exif['FNumber'] ) ) {
-					$meta['aperture'] = 'F ' . round( $this->exif_frac2dec( $exif['FNumber'] ), 2 );
+					$aperture = $this->exif_frac2dec( $exif['FNumber'] );
+					if ( is_numeric( $aperture ) ) {
+						$meta['aperture'] = 'F ' . round( $aperture, 2 );
+					}
 				}
 				if ( ! empty( $exif['Model'] ) ) {
-					$meta['camera'] = trim( $exif['Model'] );
+					$meta['camera'] = trim( $this->exif_scalar( $exif['Model'] ) );
 				}
 				if ( ! empty( $exif['DateTimeDigitized'] ) ) {
 					$meta['created_timestamp'] = $this->exif_date2ts( $exif['DateTimeDigitized'] );
@@ -211,7 +305,7 @@ class MetaData {
 				}
 				if ( ! empty( $exif['ExposureTime'] ) ) {
 					$meta['shutter_speed']  = $this->exif_frac2dec( $exif['ExposureTime'] );
-					$meta['shutter_speed']  = ( $meta['shutter_speed'] > 0.0 && $meta['shutter_speed'] < 1.0 ) ? ( '1/' . round( 1 / $meta['shutter_speed'], -1 ) ) : ( $meta['shutter_speed'] );
+					$meta['shutter_speed']  = ( is_numeric( $meta['shutter_speed'] ) && $meta['shutter_speed'] > 0.0 && $meta['shutter_speed'] < 1.0 ) ? ( '1/' . round( 1 / $meta['shutter_speed'], -1 ) ) : ( $meta['shutter_speed'] );
 					$meta['shutter_speed'] .= __( ' sec', 'nggallery' );
 				}
 
@@ -269,15 +363,11 @@ class MetaData {
 		// return one element if requested.
 		if ( $key == true ) {
 			$value = isset( $this->exif_array[ $key ] ) ? $this->exif_array[ $key ] : false;
-			return $value;
+			return $this->maybe_escape( $value );
 		}
 
 		// on request sanitize the output.
-		if ( $this->sanitize == true ) {
-			array_walk( $this->exif_array, 'esc_html' );
-		}
-
-		return $this->exif_array;
+		return $this->maybe_escape( $this->exif_array );
 	}
 
 	/**
@@ -287,12 +377,30 @@ class MetaData {
 	 * @return float|string Decimal value or original string if invalid.
 	 */
 	public function exif_frac2dec( $str ) {
+		$str = $this->exif_scalar( $str );
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		@list( $n, $d ) = explode( '/', $str );
-		if ( ! empty( $d ) ) {
+		if ( ! empty( $d ) && is_numeric( $n ) && is_numeric( $d ) ) {
 			return $n / $d;
 		}
 		return $str;
+	}
+
+	/**
+	 * Reduce an EXIF tag value to a string.
+	 *
+	 * The exif_read_data() function returns some tags as arrays on some cameras (older iOS stores Flash that
+	 * way, and rational tags such as FNumber can come back as a list). The string functions the
+	 * tag parsers call throw a TypeError on an array on PHP 8, so take the first scalar entry.
+	 *
+	 * @param mixed $value Raw EXIF tag value.
+	 * @return string
+	 */
+	protected function exif_scalar( $value ) {
+		while ( is_array( $value ) ) {
+			$value = reset( $value );
+		}
+		return is_scalar( $value ) ? (string) $value : '';
 	}
 
 	/**
@@ -302,6 +410,7 @@ class MetaData {
 	 * @return int|false Unix timestamp or false if conversion fails.
 	 */
 	public function exif_date2ts( $str ) {
+		$str = $this->exif_scalar( $str );
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		$retval = is_numeric( $str ) ? $str : @strtotime( $str );
 		if ( ! $retval && $str ) {
@@ -363,15 +472,11 @@ class MetaData {
 
 		// return one element if requested.
 		if ( $key ) {
-			return ( isset( $this->iptc_array[ $key ] ) ) ? $this->iptc_array[ $key ] : null;
+			return $this->maybe_escape( isset( $this->iptc_array[ $key ] ) ? $this->iptc_array[ $key ] : null );
 		}
 
 		// on request sanitize the output.
-		if ( $this->sanitize == true ) {
-			array_walk( $this->iptc_array, 'esc_html' );
-		}
-
-		return $this->iptc_array;
+		return $this->maybe_escape( $this->iptc_array );
 	}
 
 	/**
@@ -424,7 +529,9 @@ class MetaData {
 			xml_parser_set_option( $parser, XML_OPTION_CASE_FOLDING, 0 ); // Dont mess with my cAsE sEtTings.
 			xml_parser_set_option( $parser, XML_OPTION_SKIP_WHITE, 1 ); // Dont bother with empty info.
 			xml_parse_into_struct( $parser, $this->xmp_data, $values );
-			xml_parser_free( $parser );
+			if ( PHP_VERSION_ID < 80000 ) { // xml_parser_free() is a no-op since PHP 8.0 and deprecated in 8.5.
+				xml_parser_free( $parser );
+			}
 
 			$xmlarray        = [];  // The XML array.
 			$this->xmp_array = [];  // The returned array.
@@ -516,15 +623,11 @@ class MetaData {
 
 		// return one element if requested.
 		if ( $key != false ) {
-			return isset( $this->xmp_array[ $key ] ) ? $this->xmp_array[ $key ] : false;
+			return $this->maybe_escape( isset( $this->xmp_array[ $key ] ) ? $this->xmp_array[ $key ] : false );
 		}
 
 		// on request sanitize the output.
-		if ( $this->sanitize == true ) {
-			array_walk( $this->xmp_array, 'esc_html' );
-		}
-
-		return $this->xmp_array;
+		return $this->maybe_escape( $this->xmp_array );
 	}
 
 	/**
@@ -695,8 +798,8 @@ class MetaData {
 		}
 
 		// let's add now the size of the image.
-		$meta['width']  = $this->size[0];
-		$meta['height'] = $this->size[1];
+		$meta['width']  = $this->size[0] ?? null;
+		$meta['height'] = $this->size[1] ?? null;
 
 		return $meta;
 	}
@@ -711,6 +814,31 @@ class MetaData {
 	}
 
 	/**
+	 * HTML-escapes string meta values when sanitize() was requested.
+	 *
+	 * SECURITY (#1109): EXIF/IPTC/XMP values come from the image file and are
+	 * attacker-controllable (an IPTC caption can carry markup). The getters used
+	 * array_walk( $arr, 'esc_html' ), which discards esc_html()'s return value, so
+	 * sanitize() never escaped anything and ImageBrowser templates received raw
+	 * markup. This returns an escaped copy and leaves the cached arrays raw, so a
+	 * later unsanitized read is not double-escaped.
+	 *
+	 * @param mixed $value Meta value or array of values.
+	 * @return mixed
+	 */
+	protected function maybe_escape( $value ) {
+		if ( ! $this->sanitize ) {
+			return $value;
+		}
+
+		if ( is_array( $value ) ) {
+			return array_map( [ $this, 'maybe_escape' ], $value );
+		}
+
+		return is_string( $value ) ? esc_html( $value ) : $value;
+	}
+
+	/**
 	 * Wrapper to utf8_encode() that avoids double encoding
 	 *
 	 * Regex adapted from http://www.w3.org/International/questions/qa-forms-utf-8.en.php
@@ -721,6 +849,11 @@ class MetaData {
 	 * @return string
 	 */
 	public function utf8_encode( $str ) {
+		if ( ! is_string( $str ) ) {
+			// WINXP tags and IPTC entries are strings in practice, but a malformed file can
+			// carry an array; preg_match() throws a TypeError on one on PHP 8.
+			$str = $this->exif_scalar( $str );
+		}
 		$is_utf8 = preg_match(
 			'%^(?:
               [\x09\x0A\x0D\x20-\x7E]            # ASCII

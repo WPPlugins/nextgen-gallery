@@ -3,6 +3,7 @@
 namespace Imagely\NGG\DisplayType;
 
 use Imagely\NGG\DisplayTypes\Taxonomy;
+use Imagely\NGG\Display\DisplayManager;
 use Imagely\NGG\Display\Shortcodes;
 use Imagely\NGG\Settings\Settings;
 
@@ -159,6 +160,9 @@ class Manager {
 	/**
 	 * Transforms legacy album shortcode parameters.
 	 *
+	 * The [album] and [nggalbum] shortcodes render through Renderer::display_images() directly, not
+	 * through DisplayManager::display_images(), so the album's saved display settings are layered here.
+	 *
 	 * @param array $params Shortcode parameters.
 	 * @return array Modified parameters.
 	 */
@@ -168,7 +172,7 @@ class Manager {
 		$params['display_type']  = $this->get_param( 'display_type', NGG_BASIC_COMPACT_ALBUM, $params );
 
 		unset( $params['id'] );
-		return $params;
+		return DisplayManager::apply_album_display_settings( $params );
 	}
 
 	/**

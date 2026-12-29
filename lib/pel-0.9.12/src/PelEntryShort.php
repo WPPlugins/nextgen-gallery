@@ -372,7 +372,7 @@ class PelEntryShort extends PelEntryNumber
      */
     public function getText($brief = false)
     {
-        if (array_key_exists($this->ifd_type, self::IFD_TYPE_TRANSLATIONS)) {
+        if (null !== $this->ifd_type && array_key_exists($this->ifd_type, self::IFD_TYPE_TRANSLATIONS)) {
             if (array_key_exists($this->value[0], self::IFD_TYPE_TRANSLATIONS[$this->ifd_type])) {
                 return Pel::tra(self::IFD_TYPE_TRANSLATIONS[$this->ifd_type][$this->value[0]]);
             } else {

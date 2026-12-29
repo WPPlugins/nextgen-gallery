@@ -10,7 +10,7 @@ use Imagely\NGG\Display\I18N;
 use Imagely\NGG\Display\StaticAssets;
 use Imagely\NGG\IGW\EventPublisher;
 use Imagely\NGG\Settings\Settings;
-use Imagely\NGG\Util\{ Filesystem, Router, Security };
+use Imagely\NGG\Util\{ Filesystem, Router, Sanitization, Security };
 
 /**
  * Data storage manager.
@@ -48,6 +48,39 @@ class Manager {
 	const REFUSAL_LOG_THROTTLE_PREFIX = 'ngg_refusal_logged_';
 
 	/**
+	 * Directory under wp-content that holds the untouched originals ("backups") of gallery images.
+	 *
+	 * Backups used to live beside the image they belong to, as "<served image path>_backup". That
+	 * made the master of every published image fetchable by any anonymous visitor who appended a
+	 * fixed suffix to a thumbnail URL printed on the page, because the gallery directory is
+	 * web-served and the free plugin shipped no deny rule for it (#1107).
+	 */
+	const ORIGINALS_DIRNAME = 'ngg-originals';
+
+	/**
+	 * Contents of the index stub write_directory_guard() drops into a guarded directory.
+	 *
+	 * Shared so remove_directory_guard() can compare against it byte for byte.
+	 *
+	 * @var string
+	 */
+	const GUARD_INDEX_CONTENTS = "<?php\n// Silence is golden.\n";
+
+	/**
+	 * Option holding the per-site segment of the originals path.
+	 *
+	 * The wp-content directory is web-served, so moving the originals into a well-known directory
+	 * under it would only have replaced one derivable URL with another: the gallery slug and the
+	 * filename are both
+	 * printed in the public markup, so "ngg-originals/<gallery>/<file>_backup" would be just as
+	 * guessable as the old sibling path. A random segment nobody can derive from the markup is what
+	 * closes that on every web server, including the nginx and IIS hosts that cannot be covered by
+	 * the per-directory deny rule written alongside it.
+	 */
+	const ORIGINALS_KEY_OPTION = 'ngg_originals_key';
+
+
+	/**
 	 * Refusal kinds. Each throttles independently, so a frequent benign one cannot consume the
 	 * hour's single line and hide a rare serious one.
 	 */
@@ -60,6 +93,19 @@ class Manager {
 	const REFUSAL_GALLERY_OUTSIDE = 'gallery_outside_locations';
 	const REFUSAL_MASS_ASSIGNMENT = 'mass_assignment';
 	const REFUSAL_DIRS_DEGENERATE = 'deletion_dirs_degenerate';
+	const REFUSAL_ORIGINALS_KEY   = 'originals_key_unwritable';
+	const REFUSAL_ORIGINALS_DIR   = 'originals_dir_unwritable';
+	const REFUSAL_ORIGINALS_GUARD = 'originals_guard_unwritable';
+	const REFUSAL_LEGACY_BACKUP   = 'legacy_backup_retained';
+	const REFUSAL_URL_UNMAPPED    = 'url_unmapped';
+	const REFUSAL_DELETE_BOUNDARY = 'delete_boundary';
+	const REFUSAL_ATTACH_IMAGE    = 'attach_image';
+
+	/**
+	 * Refusal text shared by both copies of generate_image_size(), so the mirrored pair cannot
+	 * drift. Takes the basename.
+	 */
+	const REFUSAL_PHP_EXTENSION_NOTICE = 'the stored file name "%s" carries a PHP script extension. Migrations\NeutralizeStoredExecutableFilenames renames these when the plugin upgrades, so a refusal that persists means that rename was declined - usually because the neutralized name is already taken in the same gallery - and the file needs renaming in the gallery folder by hand';
 
 	/**
 	 * The refusal kinds that are rate-limited when WP_DEBUG is off.
@@ -69,8 +115,21 @@ class Manager {
 	 * request. Everything else - a refused mass assignment is an authenticated, low-frequency
 	 * XML-RPC or Lightroom edit - is logged every time, because for those the log is the only
 	 * channel that reaches anybody and one line per hour would hide the 2nd..Nth refusal.
+	 *
+	 * A refusal that repeats once per row of a bulk operation counts as a hot path for this
+	 * purpose: the deletion-boundary refusal below is reached once per image of a "delete images"
+	 * batch, so an ungated line would write several hundred identical entries for one click while
+	 * saying nothing the first one did not.
 	 */
 	const THROTTLED_REFUSAL_KINDS = [
+		// Reachable once per request from an anonymous front-end render: resolving an original's
+		// path needs the key, so an unwritable option would otherwise log on every visitor hit.
+		self::REFUSAL_ORIGINALS_KEY,
+		// Reachable once per image: both fire from generate_image_size(), which a library-wide
+		// "resize images" or "recreate thumbnails" run and the relocation migration both drive
+		// per image, so an unthrottled line is one per image per pass.
+		self::REFUSAL_ORIGINALS_DIR,
+		self::REFUSAL_ORIGINALS_GUARD,
 		self::REFUSAL_STORED_PATH,
 		self::REFUSAL_CLONE_WRITE,
 		self::REFUSAL_GENERATE_SIZE,
@@ -79,6 +138,8 @@ class Manager {
 		self::REFUSAL_TRIGGER_HANDLER,
 		self::REFUSAL_GALLERY_OUTSIDE,
 		self::REFUSAL_DIRS_DEGENERATE,
+		self::REFUSAL_URL_UNMAPPED,
+		self::REFUSAL_DELETE_BOUNDARY,
 	];
 
 	/**
@@ -178,6 +239,13 @@ class Manager {
 	protected static $gallery_abspath_cache = [];
 
 	/**
+	 * Directories whose "*_backup" deny rule this request has already written, keyed "<blog>|<path>".
+	 *
+	 * @var array<string,true>
+	 */
+	protected static $protected_dirs_cache = [];
+
+	/**
 	 * Image absolute path cache.
 	 *
 	 * @var array
@@ -199,6 +267,15 @@ class Manager {
 	 * @var array
 	 */
 	protected static $image_url_cache = [];
+
+	/**
+	 * Directories whose public URL is known, canonicalized and keyed by the set of directories
+	 * they were resolved from, so the realpath() walk runs once per configuration rather than
+	 * once per image per size.
+	 *
+	 * @var array
+	 */
+	protected static $url_anchors_cache = [];
 
 	public function __construct() {
 		$this->gallery_mapper = GalleryMapper::get_instance();
@@ -236,7 +313,7 @@ class Manager {
 	 * @param string $method
 	 * @param array  $args
 	 * @return mixed
-	 * @throws \Exception When method delegation fails
+	 * @throws \BadMethodCallException When neither this class nor the image helpers define the method.
 	 */
 	public function __call( $method, $args ) {
 		if ( preg_match( '/^get_(\w+)_(abspath|url|dimensions|html|size_params)$/', $method, $match ) ) {
@@ -245,6 +322,12 @@ class Manager {
 				$args[] = $match[1];
 				return $this->$method( $args );
 			}
+		}
+
+		// Calling a method this class does not have would only re-enter __call() until PHP runs
+		// out of stack, killing the request instead of reporting the bad call.
+		if ( ! method_exists( $this, $method ) ) {
+			throw new \BadMethodCallException( \sprintf( 'Call to undefined method %s::%s()', __CLASS__, esc_html( $method ) ) );
 		}
 
 		return $this->$method( $args );
@@ -273,11 +356,26 @@ class Manager {
 		$retval     = false;
 		$image_path = $this->get_image_abspath( $image );
 
-		if ( $image_path && @file_exists( $image_path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			$retval = copy( $image_path, $this->get_backup_abspath( $image ) );
+		$backup_path = $image_path ? $this->get_backup_write_abspath( $image ) : null;
 
-			// Store the dimensions of the image.
-			if ( function_exists( 'getimagesize' ) ) {
+		// A null target means the originals directory could not be created or the stored filename
+		// did not resolve inside it. Copying to the old sibling path as a fallback would put the
+		// master back in the web-served gallery directory, which is the exposure this moved away
+		// from (#1107), so the backup is skipped instead.
+		if ( $image_path && $backup_path && @file_exists( $image_path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			// Silenced: a failed copy is reported through the return value, which every caller checks
+			// or logs, and the generate_image_size() call site used to silence its own copy.
+			$retval = @copy( $image_path, $backup_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+			if ( $retval ) {
+				$this->discard_legacy_backup( $image );
+				// A path resolved before the original existed is memoised as the full size.
+				$this->flush_image_path_cache( $image, 'backup' );
+			}
+
+			// Store the dimensions of the image, only for an original that was written: Pro's cart
+			// and print lab trust meta_data['backup'] to describe a file that exists (#1042).
+			if ( $retval && function_exists( 'getimagesize' ) ) {
 				$mapper = ImageMapper::get_instance();
 				if ( ! is_object( $image ) ) {
 					$image = $mapper->find( $image );
@@ -301,6 +399,81 @@ class Manager {
 		}
 
 		return $retval;
+	}
+
+	/**
+	 * Whether the import of a freshly saved image needs to keep an original of it (#1042).
+	 *
+	 * An original is only worth its storage when the import is about to change the full-size file:
+	 * a resize or re-encode, an EXIF rotation, or the automatic watermark. An image that already
+	 * fits is left byte-for-byte as uploaded, so a copy of it would double its storage for nothing;
+	 * a later edit keeps the original then (generate_image_size() for 'full', crop and rotate).
+	 *
+	 * Replacing an existing image always refreshes it: the old version's original would otherwise
+	 * stay, and Recover and Pro's print lab would serve the old photo. So does an original already
+	 * sitting at the image's path, which is what the import has always overwritten - leaving it
+	 * would hand this image whatever file another one left there.
+	 *
+	 * Errs towards keeping an original: an unreadable file or a check this cannot make answers true.
+	 *
+	 * @param object $image  The image entity, after its row was saved.
+	 * @param bool   $is_new Whether the import created the row, rather than replacing an image.
+	 * @return bool
+	 */
+	public function import_needs_backup( $image, $is_new = true ) {
+		if ( ! $is_new ) {
+			return true;
+		}
+
+		$backup_abspath = $this->get_backup_abspath( $image );
+		if ( $backup_abspath && @file_exists( $backup_abspath ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return true;
+		}
+
+		$settings = Settings::get_instance();
+
+		if ( $settings->get( 'watermark_automatically_at_upload', 0 ) ) {
+			return true;
+		}
+
+		$image_abspath = $this->get_image_abspath( $image, 'full' );
+		if ( ! $image_abspath || ! @file_exists( $image_abspath ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return true;
+		}
+
+		if ( $this->has_orientation_to_reset( $image_abspath ) ) {
+			return true;
+		}
+
+		return $settings->get( 'imgAutoResize', false )
+			&& $this->is_resize_needed( $image_abspath, $this->get_image_size_params( $image, 'full' ) );
+	}
+
+	/**
+	 * Whether a JPEG carries an EXIF Orientation other than 1.
+	 *
+	 * Any orientation but 1, not only the 3/6/8 that correct_exif_rotation() rotates: the metadata
+	 * sync of an unresized JPEG (sync_unresized_image_metadata()) writes Orientation back as 1, so
+	 * such a file is changed even when its pixels are kept.
+	 *
+	 * Without ext-exif the tag cannot be read here, but that sync still resets it (it goes through
+	 * PEL), so every JPEG answers true then: the check errs towards keeping an original.
+	 *
+	 * @param string $image_abspath
+	 * @return bool
+	 */
+	private function has_orientation_to_reset( $image_abspath ) {
+		if ( ! EXIFWriter::is_jpeg_file( $image_abspath ) ) {
+			return false;
+		}
+
+		if ( ! function_exists( 'exif_read_data' ) ) {
+			return true;
+		}
+
+		$exif = @exif_read_data( $image_abspath, 'exif' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+		return ! empty( $exif['Orientation'] ) && 1 !== (int) $exif['Orientation'];
 	}
 
 	/**
@@ -350,6 +523,30 @@ class Manager {
 					continue;
 				}
 
+				/*
+				 * A dot-prefixed path segment defeats the glob() size check in upload_zip()
+				 * that decides where the archive lands: glob() does not match dotfiles, so a
+				 * dotfile-only (or dot-directory) payload counts as zero bytes and the whole
+				 * archive is re-extracted under a public wp-content/uploads path (see #962).
+				 * This also covers macOS AppleDouble forks (__MACOSX/._photo.jpg). Testing
+				 * every segment, not just basename(), catches a dot-directory like
+				 * .photos/img.jpg. Skip silently, as the #962 fix and the PclZip branch below
+				 * do; routing these to the refusal channel would mislabel resource forks as
+				 * "not an accepted image format".
+				 */
+				foreach ( explode( '/', $filename ) as $zip_path_segment ) {
+					if ( strpos( $zip_path_segment, '.' ) === 0 ) {
+						continue 2;
+					}
+				}
+
+				// extractTo() collapses traversal itself, but core guards both of its own
+				// branches this way and an entry shaped like one is worth naming.
+				if ( 0 !== validate_file( $filename ) ) {
+					$this->collect_skipped_zip_entry( $filename );
+					continue;
+				}
+
 				if ( ! $this->is_allowed_image_extension( $filename ) ) {
 					$this->collect_skipped_zip_entry( $filename );
 					continue;
@@ -372,6 +569,14 @@ class Manager {
 				if ( strpos( $basename, '.' ) === 0 ) {
 					continue;
 				}
+
+				// PclZip reduces no traversal of its own, so an entry named "../x.jpg" would
+				// be written above $dest_path. The extension gate does not catch it.
+				if ( 0 !== validate_file( $zipItem['stored_filename'] ) ) {
+					$this->collect_skipped_zip_entry( $zipItem['stored_filename'] );
+					continue;
+				}
+
 				if ( ! $this->is_allowed_image_extension( $zipItem['stored_filename'] ) ) {
 					$this->collect_skipped_zip_entry( $zipItem['stored_filename'] );
 					continue;
@@ -392,7 +597,20 @@ class Manager {
 				return false;
 			}
 
-			if ( ! $zipObj->extractByIndex( implode( ',', $indexesToExtract ), $dest_path ) ) {
+			/*
+			 * Option form, not the two-argument shorthand: the restriction is only parsed when
+			 * the first variadic argument is an option constant. Second guard behind the
+			 * per-entry check above, so a name that slips past it still cannot escape.
+			 */
+			$extracted = $zipObj->extractByIndex(
+				implode( ',', $indexesToExtract ),
+				PCLZIP_OPT_PATH,
+				$dest_path,
+				PCLZIP_OPT_EXTRACT_DIR_RESTRICTION,
+				$dest_path
+			);
+
+			if ( ! $extracted ) {
 				return false;
 			}
 		}
@@ -595,7 +813,12 @@ class Manager {
 	 */
 	public function flush_cache( $gallery ) {
 		$fs = Filesystem::get_instance();
-		$fs->flush_directory( $this->get_cache_abspath( $gallery ) );
+		// Flat: flush_directory()'s two branches were the wrong way round, so the default
+		// $recursive = true ran the non-recursive one. Now that they match their names, asking
+		// for flat keeps this call's files behaviour rather than inheriting a recursive tree
+		// delete of cache/ that nothing asked for. The one difference from before is that an
+		// empty subdirectory of cache/ is no longer rmdir'ed, which nothing depends on.
+		$fs->flush_directory( $this->get_cache_abspath( $gallery ), false );
 	}
 
 	/**
@@ -613,6 +836,108 @@ class Manager {
 		}
 
 		$this->flush_cache( $image->galleryid );
+	}
+
+	/**
+	 * Deletes an image's dynamic sizes (their files and their meta), keeping every other size.
+	 *
+	 * For callers that rewrite the full-size file in place without regenerating the sizes cloned
+	 * from it. The upload watermark and the legacy "Set watermark" action both do this, and a
+	 * listener on ngg_generated_image (NextGEN Pro's HiDPI) may already have cloned 2x dynamic
+	 * sizes from the unwatermarked file. Those copies were trusted on file_exists() alone, so
+	 * they were served (as the retina srcset) without the watermark (#1236). A deleted size is
+	 * rebuilt on its next request from the current full file.
+	 *
+	 * Only names DynamicThumbnails recognises as dynamic are removed: full, thumbnail, backup and
+	 * any size a third party stored stay as they are.
+	 *
+	 * A size delete_image() refuses (its path resolves outside the gallery's bounds), or whose
+	 * file is still on disk afterwards, is logged and raises the CachedCopiesNotDeleted admin
+	 * notice rather than being skipped silently.
+	 *
+	 * @param int|object $image Image ID or image object. An object has its meta updated in place.
+	 * @return bool False when the image is missing or any dynamic size could not be deleted.
+	 */
+	public function delete_dynamic_image_sizes( $image ) {
+		if ( is_numeric( $image ) ) {
+			$image = $this->image_mapper->find( $image );
+		}
+
+		if ( ! $image ) {
+			return false;
+		}
+
+		$dynthumbs = \Imagely\NGG\DynamicThumbnails\Manager::get_instance();
+		$refused   = [];
+
+		foreach ( $this->get_image_sizes( $image ) as $size ) {
+			if ( in_array( $size, [ 'full', 'thumbnail', 'backup' ], true ) || ! $dynthumbs->is_size_dynamic( $size, true ) ) {
+				continue;
+			}
+
+			// delete_image() does not check unlink()'s result, so a file that survived counts as
+			// refused too: its stale copy would otherwise be reported gone and keep being served.
+			$abspath = $this->get_image_abspath( $image, $size );
+			if ( ! $this->delete_image( $image, $size ) || ( $abspath && @file_exists( $abspath ) ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				$refused[] = $size;
+			}
+		}
+
+		if ( $refused ) {
+			error_log( sprintf( 'NextGEN Gallery: could not delete %1$d cached size(s) of image #%2$s after rewriting its full-size file; they may still show the previous version: %3$s', count( $refused ), isset( $image->pid ) ? $image->pid : '?', implode( ', ', $refused ) ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			// delete_image() has already dropped a surviving size's meta, so nothing would retry
+			// it: the admin has to know (#1236).
+			\Imagely\NGG\Admin\Notifications\CachedCopiesNotDeleted::record();
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether the request's validators already match the image about to be sent.
+	 *
+	 * A non-matching If-None-Match settles it on its own: per RFC 9110 the entity tag wins over
+	 * If-Modified-Since, so a client holding a rebuilt derivative's predecessor is not told 304
+	 * just because the dates happen to line up.
+	 *
+	 * @param string $etag  Entity tag of the file being served, quoted.
+	 * @param int    $mtime Its modification time.
+	 * @return bool
+	 */
+	protected function client_has_current_image( $etag, $mtime ) {
+		$if_none_match = isset( $_SERVER['HTTP_IF_NONE_MATCH'] )
+			? sanitize_text_field( wp_unslash( $_SERVER['HTTP_IF_NONE_MATCH'] ) )
+			: '';
+
+		if ( '' !== $if_none_match ) {
+			foreach ( explode( ',', $if_none_match ) as $candidate ) {
+				$candidate = trim( $candidate );
+				if ( '*' === $candidate ) {
+					return true;
+				}
+				if ( 0 === strpos( $candidate, 'W/' ) ) {
+					$candidate = substr( $candidate, 2 );
+				}
+				if ( $candidate === $etag ) {
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		$if_modified_since = isset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] )
+			? sanitize_text_field( wp_unslash( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ) )
+			: '';
+
+		if ( '' === $if_modified_since ) {
+			return false;
+		}
+
+		$since = strtotime( $if_modified_since );
+
+		return false !== $since && $mtime <= $since;
 	}
 
 	/**
@@ -654,7 +979,7 @@ class Manager {
 	 * @param array  $params
 	 * @return null|object
 	 */
-	public function generate_image_clone( $image_path, $clone_path, $params ) {
+	public function generate_image_clone( $image_path, $clone_path, $params, $image = null ) {
 		$crop       = isset( $params['crop'] ) ? $params['crop'] : null;
 		$watermark  = isset( $params['watermark'] ) ? $params['watermark'] : null;
 		$reflection = isset( $params['reflection'] ) ? $params['reflection'] : null;
@@ -805,7 +1130,9 @@ class Manager {
 					];
 					foreach ( $watermark_setting_keys as $watermark_key ) {
 						if ( ! isset( $params[ $watermark_key ] ) ) {
-							$params[ $watermark_key ] = $settings[ $watermark_key ];
+							// A key the settings row never stored (wmFont on an install that never saved the
+							// watermark tab) reads as null, as it always did, without the PHP 8 warning.
+							$params[ $watermark_key ] = $settings[ $watermark_key ] ?? null;
 						}
 					}
 
@@ -818,13 +1145,23 @@ class Manager {
 
 				$watermark = strval( $watermark );
 
+				$watermarked = null;
 				if ( $watermark == 'image' ) {
 					$thumbnail->watermarkImgPath = $params['wmPath'];
-					$thumbnail->watermarkImage( $params['wmPos'], $params['wmXpos'], $params['wmYpos'] );
+					$watermarked                 = $thumbnail->watermarkImage( $params['wmPos'], $params['wmXpos'], $params['wmYpos'] );
 				} elseif ( $watermark == 'text' ) {
 					$thumbnail->watermarkText = $params['wmText'];
 					$thumbnail->watermarkCreateText( $params['wmColor'], $params['wmFont'], $params['wmSize'], $params['wmOpaque'] );
-					$thumbnail->watermarkImage( $params['wmPos'], $params['wmXpos'], $params['wmYpos'] );
+					$watermarked = $thumbnail->watermarkImage( $params['wmPos'], $params['wmXpos'], $params['wmYpos'] );
+				}
+
+				// A caller that exists to watermark (Set Watermark, #1104) must not get a
+				// "success" for an image saved without one: a refused, unreachable or
+				// non-PNG watermark (#1084) stops here, before anything is written. Other
+				// callers (front-end sizes) keep rendering the image unwatermarked.
+				if ( false === $watermarked && ! empty( $params['watermark_required'] ) ) {
+					$thumbnail->destruct();
+					return null;
 				}
 
 				if ( $rotation && in_array( abs( $rotation ), [ 90, 180, 270 ], true ) ) {
@@ -851,16 +1188,35 @@ class Manager {
 
 				$thumbnail = apply_filters( 'ngg_before_save_thumbnail', $thumbnail );
 
-				// Always retrieve metadata from the backup when possible.
-				$backup_path  = $image_path . '_backup';
-				$exif_abspath = @file_exists( $backup_path ) ? $backup_path : $image_path; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				// Always retrieve metadata from the backup when possible. Since #1107 the original
+				// is no longer a sibling of the served file, so it can only be found when the
+				// caller passed the image entity; the sibling check stays as the fallback for a
+				// path-only call and for an original the migration has not moved yet.
+				$backup_path  = $image ? $this->resolve_backup_abspath( $image ) : $image_path . '_backup';
+				$exif_abspath = ( $backup_path && @file_exists( $backup_path ) ) ? $backup_path : $image_path; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 
 				$exif_iptc = EXIFWriter::read_metadata( $exif_abspath );
 
-				$thumbnail->save( $destpath, $quality );
+				// LegacyThumbnail::$error is sticky - checkMemoryForData() can latch it during
+				// resize() (called above, before any of this) whether or not this specific
+				// save() write goes on to succeed, and save() has no way to tell the two apart
+				// on its own. Only trust "not saved" as this call's own failure when nothing had
+				// already set the flag before we got here.
+				$errored_before_save = $thumbnail->error;
+				$saved               = $thumbnail->save( $destpath, $quality );
 
-				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-				@EXIFWriter::write_metadata( $destpath, $exif_iptc );
+				if ( ! $saved && ! $errored_before_save ) {
+					// A failure that appeared during this save() call - a genuine write failure
+					// (e.g. a disk-full ImageJpeg()/ImagePng() call) - don't report an object
+					// whose file was never actually written as a successfully generated clone.
+					$thumbnail->destruct();
+					$thumbnail = null;
+				} else {
+					// Either it saved fine, or the flag predates this call and the file it wrote
+					// (unresized/unrotated, but real) is still on disk either way.
+					// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+					@EXIFWriter::write_metadata( $destpath, $exif_iptc );
+				}
 			}
 		}
 
@@ -1016,7 +1372,7 @@ class Manager {
 				return null;
 			}
 
-			// We now need to estimate the 'quality' or level of compression applied to the original JPEG: *IF* the
+			// We now need to estimate the 'quality' or level of compression applied to the lossy original: *IF* the
 			// original image has a quality lower than the $quality parameter we will end up generating a new image
 			// that is MUCH larger than the original. 'Quality' as an EXIF or IPTC property is quite unreliable
 			// and not all software honors or treats it the same way. This calculation is simple: just compare the size
@@ -1025,9 +1381,21 @@ class Manager {
 			// First we attempt to use ImageMagick if we can; it has a more robust method of calculation.
 			// Note: Some hosting environments have ImageMagick installed but without JPEG support,
 			// which causes "NoDecodeDelegateForThisImageFormat" errors. This code handles that gracefully.
-			if ( ! empty( $dimensions['mime'] ) && $dimensions['mime'] == 'image/jpeg' ) {
+			$source_mime       = empty( $dimensions['mime'] ) ? '' : $dimensions['mime'];
+			$quality_estimated = false;
+
+			if ( in_array( $source_mime, [ 'image/jpeg', 'image/webp' ], true ) ) {
+				$imagick_format   = 'JPEG';
 				$possible_quality = null;
-				$try_image_magick = true;
+
+				// Only JPEG is read. A WebP carries no encode quality to recover - measured on
+				// ImageMagick 7.1.1-43 with a WebP delegate, getImageCompressionQuality() returns
+				// 0 for every WebP, GD-written or Imagick-written, while a JPEG reports its real
+				// value from the quantization tables. Probing a WebP would therefore decode the
+				// whole original for a reading that never arrives, on the memory profile #994 and
+				// #711 were reported from. WebP uses the assumed ceiling below instead, and
+				// ngg_source_image_quality stays open for a reader that can do better. See #1044.
+				$try_image_magick = 'image/jpeg' === $source_mime;
 
 				if ( ( defined( 'NGG_DISABLE_IMAGICK' ) && NGG_DISABLE_IMAGICK )
 				|| ( function_exists( 'is_wpe' ) && ( $dimensions[0] >= 8000 || $dimensions[1] >= 8000 ) )
@@ -1036,50 +1404,116 @@ class Manager {
 				}
 
 				if ( $try_image_magick && extension_loaded( 'imagick' ) && class_exists( 'Imagick' ) ) {
-					// Check if ImageMagick supports JPEG before attempting to use it
-					if ( $this->imagick_supports_jpeg() ) {
-						try {
-							$img = new \Imagick( $image_path );
-							if ( method_exists( $img, 'getImageCompressionQuality' ) ) {
-								$possible_quality = $img->getImageCompressionQuality();
+					// Check if ImageMagick supports the source format before attempting to use it
+					if ( $this->imagick_supports_format( $imagick_format ) ) {
+						// One decode per file per request. is_resize_needed() probes through this
+						// same method and generate_image_clone() then repeats it on the unmodified
+						// file, so a full size was decoded twice - on the memory profile #994 and
+						// #711 were reported from. Keyed on mtime and size so a rewritten file is
+						// read again. See #1044.
+						static $quality_reads = [];
+
+						// PHP caches stat results, and writing an image does not clear them, so the key would
+						// not change after an in-place rewrite without this.
+						clearstatcache( true, $image_path );
+
+						$read_key = $image_path . '|' . (string) @filemtime( $image_path ) . '|' . (string) @filesize( $image_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+						if ( array_key_exists( $read_key, $quality_reads ) ) {
+							$possible_quality = $quality_reads[ $read_key ];
+							$try_image_magick = ( null !== $possible_quality );
+						} else {
+							try {
+								$img = new \Imagick( $image_path );
+								if ( method_exists( $img, 'getImageCompressionQuality' ) ) {
+									$possible_quality = $img->getImageCompressionQuality();
+								}
+								// Clean up the Imagick object
+								if ( isset( $img ) ) {
+									$img->clear();
+									$img->destroy();
+								}
+								$quality_reads[ $read_key ] = $possible_quality;
+							} catch ( \ImagickException $e ) {
+								// ImageMagick doesn't support this image format, fall back to GD calculation
+								error_log( 'NextGEN Gallery: ImageMagick ' . $imagick_format . ' support not available, falling back to GD: ' . $e->getMessage() );
+								$try_image_magick           = false;
+								$quality_reads[ $read_key ] = null;
+							} catch ( \Exception $e ) {
+								// Any other ImageMagick error, fall back to GD calculation
+								error_log( 'NextGEN Gallery: ImageMagick error, falling back to GD: ' . $e->getMessage() );
+								$try_image_magick           = false;
+								$quality_reads[ $read_key ] = null;
 							}
-							// Clean up the Imagick object
-							if ( isset( $img ) ) {
-								$img->clear();
-								$img->destroy();
-							}
-						} catch ( \ImagickException $e ) {
-							// ImageMagick doesn't support this image format, fall back to GD calculation
-							error_log( 'NextGEN Gallery: ImageMagick JPEG support not available, falling back to GD: ' . $e->getMessage() );
-							$try_image_magick = false;
-						} catch ( \Exception $e ) {
-							// Any other ImageMagick error, fall back to GD calculation
-							error_log( 'NextGEN Gallery: ImageMagick error, falling back to GD: ' . $e->getMessage() );
-							$try_image_magick = false;
 						}
 					} else {
-						// ImageMagick doesn't support JPEG, skip to GD calculation
+						// ImageMagick doesn't support the source format, skip to GD calculation
 						$try_image_magick = false;
 					}
 				}
 
 				// ImageMagick wasn't available or quality is zero so we guess it from the dimensions and filesize.
 				if ( null === $possible_quality || 0 === $possible_quality ) {
-					$filesize         = filesize( $image_path );
-					$possible_quality = ( 101 - ( ( $width * $height ) * 3 ) / $filesize );
-					$possible_quality = (int) $possible_quality;
+					if ( 'image/webp' === $source_mime ) {
+						// The bytes-per-pixel formula below is a JPEG heuristic and says nothing about
+						// WebP, which packs the same quality into far fewer bytes. With no Imagick
+						// reading, keep the requested quality rather than invent an estimate. See #1044.
+						$possible_quality = null;
+					} else {
+						$filesize         = filesize( $image_path );
+						$possible_quality = ( 101 - ( ( $width * $height ) * 3 ) / $filesize );
+						$possible_quality = (int) $possible_quality;
 
-					// An estimate at or below zero isn't a meaningful quality signal (e.g. a HiDPI
-					// clone with far more pixels than the source filesize implies) — treat it as
-					// unusable and keep the caller-supplied quality instead of degrading the image
-					// to near-blank output. See #302.
-					$possible_quality = ( $possible_quality <= 0 ) ? null : min( 100, $possible_quality );
+						// An estimate at or below zero isn't a meaningful quality signal (e.g. a HiDPI
+						// clone with far more pixels than the source filesize implies) — treat it as
+						// unusable and keep the caller-supplied quality instead of degrading the image
+						// to near-blank output. See #302.
+						$possible_quality = ( $possible_quality <= 0 ) ? null : min( 100, $possible_quality );
+					}
 				}
+
+				// The estimated quality of the source, or null when nothing could read it. WebP only
+				// has a reading where ImageMagick carries a WebP delegate, so this is the seam a site
+				// - or a test - uses to supply one. See #1044.
+				$possible_quality = apply_filters( 'ngg_source_image_quality', $possible_quality, $image_path, $source_mime );
+
+				if ( null !== $possible_quality ) {
+					$possible_quality = (int) $possible_quality;
+					$possible_quality = ( $possible_quality >= 1 && $possible_quality <= 100 ) ? $possible_quality : null;
+				}
+
+				$quality_estimated = ( null !== $possible_quality );
 
 				if ( $possible_quality !== null && $possible_quality < $quality ) {
 					$quality = $possible_quality;
 				}
 			}
+
+			// With no reading there is nothing to cap a WebP against, and both imgQuality and
+			// thumbquality ship at 100 - so every size would be written well above the 80 GD used
+			// to write, roughly doubling thumbnails and oversized uploads alike. Keep that
+			// ceiling. A lower setting still applies, so the #1044 bandwidth case works
+			// everywhere. quality_estimated stays false on purpose: this is an assumption, not a
+			// measurement, and is_resize_needed() must keep skipping on it.
+			//
+			// Follow the format being written rather than the source: a JPEG or PNG converted to
+			// WebP through the type param is a WebP on disk and inflates the same way.
+			$writes_webp = ( null !== $clone_format && isset( $format_list[ $clone_format ] ) )
+				? 'webp' === strtolower( (string) $format_list[ $clone_format ] )
+				: 'image/webp' === $source_mime;
+
+			// A reading only speaks for the codec it came from: a JPEG estimated at 95 says
+			// nothing about the WebP being written from it, so a conversion takes the ceiling
+			// even though the estimate succeeded. Only a WebP read as a WebP overrides it.
+			if ( $writes_webp && ( ! $quality_estimated || 'image/webp' !== $source_mime ) ) {
+				$ceiling = (int) apply_filters( 'ngg_webp_assumed_source_quality', 80 );
+				$ceiling = ( $ceiling >= 1 && $ceiling <= 100 ) ? $ceiling : 80;
+				$quality = min( null === $quality ? 100 : (int) $quality, $ceiling );
+			}
+
+			// Whether the quality above reflects a reading of the source rather than the caller's
+			// request. is_resize_needed() needs the difference. See #1044.
+			$result['quality_estimated'] = $quality_estimated;
 
 			$result['clone_path']      = $clone_path;
 			$result['clone_directory'] = $clone_dir;
@@ -1239,14 +1673,27 @@ class Manager {
 		return $result;
 	}
 
+	/**
+	 * Resizes the full-size image in place to the configured maximum dimensions.
+	 *
+	 * @param Image $image
+	 * @param bool  $save Whether to persist the resulting dimension metadata.
+	 * @return bool False only when a needed resize failed to write.
+	 */
 	public function generate_resized_image( $image, $save = true ) {
 		$image_abspath = $this->get_image_abspath( $image, 'full' );
+		$params        = $this->get_image_size_params( $image, 'full' );
 
-		$generated = $this->generate_image_clone(
-			$image_abspath,
-			$image_abspath,
-			$this->get_image_size_params( $image, 'full' )
-		);
+		// Re-encoding at unchanged dimensions only costs JPEG quality, so leave the pixels untouched.
+		if ( ! $this->is_resize_needed( $image_abspath, $params ) ) {
+			$this->sync_unresized_image_metadata( $image_abspath, $image );
+			if ( $save ) {
+				$this->update_image_dimension_metadata( $image, $image_abspath );
+			}
+			return true;
+		}
+
+		$generated = $this->generate_image_clone( $image_abspath, $image_abspath, $params, $image );
 
 		if ( $generated && $save ) {
 			$this->update_image_dimension_metadata( $image, $image_abspath );
@@ -1255,6 +1702,90 @@ class Manager {
 		if ( $generated ) {
 			$generated->destruct();
 		}
+
+		return (bool) $generated;
+	}
+
+	/**
+	 * Whether cloning an image with the given params would change it.
+	 *
+	 * The clone never upscales, so an image already within the requested bounds only changes when
+	 * another transform is requested alongside the resize, or a lossy quality below the source's own.
+	 *
+	 * @param string $image_abspath
+	 * @param array  $params
+	 * @return bool
+	 */
+	public function is_resize_needed( $image_abspath, $params ) {
+		foreach ( [ 'crop', 'crop_frame', 'watermark', 'reflection', 'rotation', 'flip', 'type' ] as $transform ) {
+			if ( ! empty( $params[ $transform ] ) ) {
+				return true;
+			}
+		}
+
+		$dimensions = $image_abspath ? @getimagesize( $image_abspath ) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( ! $dimensions ) {
+			return true;
+		}
+
+		$width  = empty( $params['width'] ) ? 0 : (int) $params['width'];
+		$height = empty( $params['height'] ) ? 0 : (int) $params['height'];
+
+		if ( ( $width && $dimensions[0] > $width ) || ( $height && $dimensions[1] > $height ) ) {
+			return true;
+		}
+
+		// Only lossy (JPEG, WebP) saves honour the quality setting. The clone encodes at min( requested,
+		// estimated source quality ), so a re-encode changes compression only when the requested quality is lower.
+		$requested_quality = isset( $params['quality'] ) ? (int) $params['quality'] : 100;
+		if ( $requested_quality < 100 && isset( $dimensions['mime'] ) && in_array( $dimensions['mime'], [ 'image/jpeg', 'image/webp' ], true ) ) {
+			$probe          = $this->calculate_image_clone_result( $image_abspath, $image_abspath, array_merge( $params, [ 'quality' => 100 ] ) );
+			$source_quality = ( $probe && isset( $probe['quality'] ) ) ? (int) $probe['quality'] : 100;
+
+			// WebP's source quality is only readable through Imagick. With no reading the clone
+			// falls back to an assumed quality rather than a measured one, so comparing against it
+			// would re-encode the full size on every pass and compound generation loss - keep the
+			// pre-#1044 skip instead. An oversized upload still re-encodes: it takes the dimension
+			// check above. JPEG is deliberately not included - it keeps the #1043 behaviour of
+			// re-encoding on a lowered setting even when #862's guard leaves it no estimate.
+			if ( 'image/webp' === $dimensions['mime'] && $probe && empty( $probe['quality_estimated'] ) ) {
+				return false;
+			}
+
+			return $requested_quality < $source_quality;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Applies the metadata step of generate_image_clone() to an image whose re-encode was skipped.
+	 *
+	 * The clone always rewrote EXIF/IPTC from the backup and forced Orientation to 1, which is the
+	 * only correction orientations correct_exif_rotation() leaves alone (mirrored/transposed) get.
+	 * PEL rewrites only the metadata segments, so the compressed image data is kept as-is.
+	 *
+	 * @param string      $image_abspath
+	 * @param object|null $image Image entity, so the original can be found after #1107 relocated it.
+	 */
+	public function sync_unresized_image_metadata( $image_abspath, $image = null ) {
+		if ( ! $image_abspath || ! EXIFWriter::is_jpeg_file( $image_abspath ) ) {
+			return;
+		}
+
+		// Through the resolver when the entity is known, because the original is no longer a
+		// sibling of the served file. Suffixing the path still finds a pre-migration sibling, but
+		// after the move it finds nothing and the fallback below silently reads the file this is
+		// about to write - which is the whole restore turning into a no-op, with nothing saying so.
+		$backup_path = is_object( $image )
+			? (string) $this->resolve_backup_abspath( $image )
+			: $image_abspath . '_backup';
+
+		$exif_abspath = ( '' !== $backup_path && @file_exists( $backup_path ) ) ? $backup_path : $image_abspath; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		@EXIFWriter::write_metadata( $image_abspath, EXIFWriter::read_metadata( $exif_abspath ) );
+		clearstatcache( true, $image_abspath );
 	}
 
 	public function update_image_dimension_metadata( $image, $image_abspath ) {
@@ -1283,7 +1814,7 @@ class Manager {
 	 * @param string $image_abspath Absolute path to JPEG.
 	 * @return bool Whether the file was re-oriented successfully.
 	 */
-	private function correct_exif_rotation_with_imagick( $image_abspath ) {
+	private function correct_exif_rotation_with_imagick( $image_abspath, $image = null ) {
 		if ( defined( 'NGG_DISABLE_IMAGICK' ) && NGG_DISABLE_IMAGICK ) {
 			return false;
 		}
@@ -1298,8 +1829,9 @@ class Manager {
 			return false;
 		}
 
-		$backup_path    = $image_abspath . '_backup';
-		$exif_from_path = @file_exists( $backup_path ) ? $backup_path : $image_abspath; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		// See generate_image_clone(): the original is only locatable from the entity since #1107.
+		$backup_path    = $image ? $this->resolve_backup_abspath( $image ) : $image_abspath . '_backup';
+		$exif_from_path = ( $backup_path && @file_exists( $backup_path ) ) ? $backup_path : $image_abspath; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		$exif_iptc      = EXIFWriter::read_metadata( $exif_from_path );
 
 		try {
@@ -1334,43 +1866,45 @@ class Manager {
 	 * Note: This only handles single-dimension rotation; at the time this method was written there are no known
 	 * camera manufacturers that both rotate and flip images.
 	 *
-	 * @param $image
-	 * @param bool  $save
+	 * @param int|object $image
+	 * @param bool       $save
+	 * @return bool True if no rotation was needed, or a needed rotation was applied; false only
+	 *              when a rotation was attempted and the write failed.
 	 */
 	public function correct_exif_rotation( $image, $save = true ) {
 		$image_abspath = $this->get_image_abspath( $image, 'full' );
 
 		if ( ! EXIFWriter::is_jpeg_file( $image_abspath ) ) {
-			return;
+			return true;
 		}
 
 		// This method is necessary.
 		if ( ! function_exists( 'exif_read_data' ) ) {
-			return;
+			return true;
 		}
 
 		// We only need to continue if the Orientation tag is set.
 		$exif = @exif_read_data( $image_abspath, 'exif' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		if ( empty( $exif['Orientation'] ) || 1 === (int) $exif['Orientation'] ) {
-			return;
+			return true;
 		}
 
 		// Only orientations 3/6/8 are pure rotations. Others (2, 4, 5, 7) involve flips
 		// which we don't support; skip them to avoid unnecessary image cloning.
 		$orientation = (int) $exif['Orientation'];
 		if ( ! in_array( $orientation, [ 3, 6, 8 ], true ) ) {
-			return;
+			return true;
 		}
 
 		if ( function_exists( 'wp_raise_memory_limit' ) ) {
 			wp_raise_memory_limit( 'image' );
 		}
 
-		if ( $this->correct_exif_rotation_with_imagick( $image_abspath ) ) {
+		if ( $this->correct_exif_rotation_with_imagick( $image_abspath, $image ) ) {
 			if ( $save ) {
 				$this->update_image_dimension_metadata( $image, $image_abspath );
 			}
-			return;
+			return true;
 		}
 
 		$degree = 0;
@@ -1390,7 +1924,7 @@ class Manager {
 			$image_abspath,
 			$image_abspath,
 			$this->get_image_size_params( $image, 'full', $parameters ),
-			$parameters
+			$image
 		);
 
 		if ( $generated && $save ) {
@@ -1400,6 +1934,8 @@ class Manager {
 		if ( $generated ) {
 			$generated->destruct();
 		}
+
+		return (bool) $generated;
 	}
 
 	/**
@@ -1452,6 +1988,643 @@ class Manager {
 		return $this->get_image_url( $image, 'full' );
 	}
 
+	/**
+	 * Returns the per-site random segment of the originals path, creating it on first use.
+	 *
+	 * Stored rather than derived: deriving it from a WordPress salt would change the path for every
+	 * already-stored original the moment a site rotated its salts, orphaning every backup on disk.
+	 *
+	 * @return string 32 lowercase hex characters.
+	 */
+	public function get_originals_key() {
+		// Memoised for the request, keyed by blog. Without the memo a single write resolves the
+		// key twice - once to build the path, once to create its directory - and if the option did
+		// not persist, those two calls mint different keys and the copy lands beside a directory
+		// that was never created. Keyed by blog because the option is per-blog and this plugin
+		// switches: XMLRPC\Controller::_login() switches to a caller-supplied blog id, and the
+		// network-activation loop switches per site. A plain static would hand blog B blog A's key
+		// and so blog A's path. Same shape as self::$deletion_dirs_cache.
+		static $memo = [];
+
+		$blog = function_exists( 'get_current_blog_id' ) ? (int) get_current_blog_id() : 0;
+
+		if ( isset( $memo[ $blog ] ) ) {
+			return $memo[ $blog ];
+		}
+
+		$key = get_option( self::ORIGINALS_KEY_OPTION );
+
+		if ( is_string( $key ) && 1 === preg_match( '/^[0-9a-f]{32}$/', $key ) ) {
+			$memo[ $blog ] = $key;
+
+			return $memo[ $blog ];
+		}
+
+		// wp_generate_password() is seeded from random_bytes() where available and is what core
+		// uses for the equivalent job. random_bytes() throws rather than returning false when the
+		// platform has no usable entropy, and this is reachable from a front-end render, so the
+		// throw is caught to keep the fail-closed path below rather than fataling the page.
+		try {
+			$key = function_exists( 'random_bytes' )
+				? bin2hex( random_bytes( 16 ) )
+				: md5( wp_generate_password( 64, true, true ) );
+		} catch ( \Exception $e ) {
+			$key = md5( wp_generate_password( 64, true, true ) );
+		}
+
+		$key = strtolower( $key );
+
+		// Claimed with a bare INSERT rather than update_option(), so exactly one request can mint
+		// the key. get_option()-then-update_option() is a read-then-write race, and this is
+		// reachable from anonymous front-end renders (Pro's HiDPI display resolves the 'backup'
+		// size per image), so two overlapping first views after an upgrade could each mint a
+		// different key. The loser's key then wins the option while originals have already been
+		// renamed under the winner's, leaving those masters unreachable with their legacy siblings
+		// already deleted. Same mechanism and the same reasoning as
+		// Installer::_insert_upgrade_lock(); core's add_option() cannot be used because it ends in
+		// INSERT ... ON DUPLICATE KEY UPDATE, which upserts and reports success to both writers.
+		//
+		// autoload 'yes', unlike the upgrade lock: every image path resolution reads this,
+		// including on front-end renders, so it must come with alloptions.
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$suppress   = $wpdb->suppress_errors( true );
+		$inserted   = $wpdb->query(
+			$wpdb->prepare(
+				"INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ( %s, %s, 'yes' )",
+				self::ORIGINALS_KEY_OPTION,
+				$key
+			)
+		);
+		$last_error = $wpdb->last_error;
+		$wpdb->suppress_errors( $suppress );
+		// phpcs:enable
+
+		if ( false === $inserted ) {
+			// A duplicate-key error means another request minted first. That key is the real one,
+			// so adopt it rather than returning ours - returning ours would be the exact
+			// divergence this INSERT exists to prevent.
+			if ( false !== \stripos( $last_error, 'duplicate' ) ) {
+				// The losing INSERT left a negative cache entry from the get_option() above.
+				\wp_cache_delete( 'alloptions', 'options' );
+				\wp_cache_delete( self::ORIGINALS_KEY_OPTION, 'options' );
+				\wp_cache_delete( 'notoptions', 'options' );
+
+				$winner = get_option( self::ORIGINALS_KEY_OPTION );
+
+				if ( is_string( $winner ) && 1 === preg_match( '/^[0-9a-f]{32}$/', $winner ) ) {
+					$memo[ $blog ] = $winner;
+
+					return $memo[ $blog ];
+				}
+			}
+
+			// Anything else, or a duplicate whose stored value is not a usable key, fails closed:
+			// a key that exists only in this request would have originals written under it and
+			// then be unreachable from the next one, which loses the masters more quietly than not
+			// writing them at all. '' makes callers resolve no originals path and fall back to the
+			// legacy location, which is readable either way.
+			$this->log_path_refusal(
+				'NextGEN Gallery: could not persist ' . self::ORIGINALS_KEY_OPTION
+					. '; image originals cannot be relocated until this write succeeds.'
+					. ( $last_error ? ' (' . $last_error . ')' : '' ),
+				self::REFUSAL_ORIGINALS_KEY
+			);
+			$memo[ $blog ] = '';
+
+			return $memo[ $blog ];
+		}
+
+		// The raw INSERT bypassed add_option()'s cache writes, so clear what a prior miss left.
+		\wp_cache_delete( 'alloptions', 'options' );
+		\wp_cache_delete( self::ORIGINALS_KEY_OPTION, 'options' );
+		\wp_cache_delete( 'notoptions', 'options' );
+
+		$memo[ $blog ] = $key;
+
+		return $memo[ $blog ];
+	}
+
+	/**
+	 * Absolute path of the root that holds every gallery's untouched originals.
+	 *
+	 * @return string
+	 */
+	public function get_originals_root() {
+		$key = $this->get_originals_key();
+
+		if ( '' === $key ) {
+			return null;
+		}
+
+		return wp_normalize_path( path_join( $this->get_originals_base(), $key ) );
+	}
+
+	/**
+	 * The shared parent of every site's keyed originals directory.
+	 *
+	 * Under the uploads directory rather than straight under wp-content: a managed host commonly
+	 * makes only uploads writable, and rooting the originals somewhere unwritable turns every
+	 * backup into a silent no-op - which is worse than the exposure this moved away from, because
+	 * rotation restore and Pro digital downloads then have no master to work from. Uploads is just
+	 * as web-served, so the random segment and the deny rule still carry the security property.
+	 *
+	 * @return string
+	 */
+	public function get_originals_base() {
+		$uploads = wp_get_upload_dir();
+		$basedir = ( is_array( $uploads ) && ! empty( $uploads['basedir'] ) )
+			? $uploads['basedir']
+			: path_join( wp_normalize_path( WP_CONTENT_DIR ), 'uploads' );
+
+		return wp_normalize_path( path_join( wp_normalize_path( $basedir ), self::ORIGINALS_DIRNAME ) );
+	}
+
+	/**
+	 * Absolute path of the directory holding one gallery's untouched originals.
+	 *
+	 * Keyed by gallery id rather than by the gallery's directory name on purpose: the gallery
+	 * directory is renamed when the gallery is renamed, and mirroring that here would mean a rename
+	 * had to move every original too, with every original orphaned when the move half-failed. The
+	 * id never changes, so the originals never have to move.
+	 *
+	 * @param int|object $gallery Gallery id or entity.
+	 * @return string|null Null when the gallery cannot be identified.
+	 */
+	public function get_originals_abspath( $gallery ) {
+		if ( is_numeric( $gallery ) ) {
+			$gallery_id = (int) $gallery;
+		} elseif ( is_object( $gallery ) && isset( $gallery->gid ) ) {
+			$gallery_id = (int) $gallery->gid;
+		} else {
+			$gallery_id = 0;
+		}
+
+		if ( $gallery_id <= 0 ) {
+			return null;
+		}
+
+		$root = $this->get_originals_root();
+
+		if ( empty( $root ) ) {
+			return null;
+		}
+
+		return wp_normalize_path( path_join( $root, (string) $gallery_id ) );
+	}
+
+	/**
+	 * Absolute path an image's original is stored at under the originals root.
+	 *
+	 * The basename deliberately keeps the historic "_backup" suffix. Only the directory moves.
+	 * A great deal of code - the removable- and allowed-extension lists here, the upload
+	 * de-duplication regex, EXIFWriter::is_jpeg_file(), and Pro's commerce code - recognises an
+	 * original by that suffix or by the "jpg_backup" pseudo-extension it produces, and renaming the
+	 * file as well as moving it would have had to change all of it in lockstep.
+	 *
+	 * @param int|object $image Image id or entity.
+	 * @return string|null
+	 */
+	public function get_originals_image_abspath( $image ) {
+		if ( is_numeric( $image ) ) {
+			$image = $this->image_mapper->find( $image );
+		}
+
+		if ( ! is_object( $image ) || empty( $image->filename ) || empty( $image->galleryid ) ) {
+			return null;
+		}
+
+		$dir = $this->get_originals_abspath( $image->galleryid );
+
+		if ( empty( $dir ) ) {
+			return null;
+		}
+
+		// The filename column is writable through the editing endpoints and path_join() happily
+		// joins "../", so the joined path is confirmed to still resolve inside this gallery's
+		// originals directory - the same guard get_computed_image_abspath() applies to the served
+		// path. Without it, a poisoned filename would turn the backup read into an arbitrary file
+		// read and the backup write into an arbitrary file write.
+		return Security::contain_path( path_join( $dir, $image->filename . '_backup' ), $dir );
+	}
+
+	/**
+	 * Resolves where an image's original is, or should be written.
+	 *
+	 * Reads prefer the relocated file, fall back to a legacy sibling that has not been migrated yet,
+	 * and writes always target the relocated path - which is what the final fallback gives a caller
+	 * using this as a write target. That ordering is what lets the relocation ship before the
+	 * migration has finished walking a large library, and what keeps a half-finished or failed
+	 * migration from making originals unreadable.
+	 *
+	 * @param int|object $image Image id or entity.
+	 * @return string|null
+	 */
+	public function resolve_backup_abspath( $image ) {
+		$relocated = $this->get_originals_image_abspath( $image );
+
+		if ( ! empty( $relocated ) && @file_exists( $relocated ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return $relocated;
+		}
+
+		$legacy = $this->get_legacy_backup_abspath( $image );
+
+		if ( ! empty( $legacy ) && @file_exists( $legacy ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return $legacy;
+		}
+
+		// Neither exists: hand back the relocated path, which is where a write must go. Falling
+		// back to the legacy sibling here would re-create the exposure for every upload made
+		// before the migration runs.
+		//
+		// Deliberately creates nothing. This resolver is reached from
+		// get_computed_image_abspath()'s 'backup' case, which runs on anonymous front-end gallery
+		// renders - Pro's HiDPI display calls get_image_abspath( $image, 'backup', true ) once per
+		// rendered image, and $check_existence bypasses the memo cache - so a mkdir or an .htaccess
+		// write here would let an unauthenticated visitor drive filesystem work on every request.
+		// Directory creation belongs to get_backup_write_abspath(), the only caller that needs it.
+		if ( ! empty( $relocated ) ) {
+			return $relocated;
+		}
+
+		return $legacy;
+	}
+
+	/**
+	 * Where a newly written original must go.
+	 *
+	 * Always the relocated path, never the legacy sibling: writing a fresh master beside the
+	 * served image would re-create the exposure for that image even on a site whose other
+	 * originals have already been migrated.
+	 *
+	 * @param int|object $image Image id or entity.
+	 * @return string|null Null when the directory could not be created or the stored filename did
+	 *                     not resolve inside it; the caller must then skip the write.
+	 */
+	public function get_backup_write_abspath( $image ) {
+		$relocated = $this->get_originals_image_abspath( $image );
+
+		if ( empty( $relocated ) || ! $this->prepare_originals_dir( $image ) ) {
+			return null;
+		}
+
+		return $relocated;
+	}
+
+	/**
+	 * Removes an image's original from its pre-#1107 sibling location.
+	 *
+	 * Called after a successful write to the relocated path, so that a site which has not been
+	 * migrated yet does not end up keeping two copies of the master with the web-served one still
+	 * fetchable.
+	 *
+	 * @param int|object $image Image id or entity.
+	 * @return bool True when no legacy copy remains.
+	 */
+	public function discard_legacy_backup( $image ) {
+		if ( is_numeric( $image ) ) {
+			$image = $this->image_mapper->find( $image );
+		}
+
+		if ( ! is_object( $image ) || empty( $image->galleryid ) ) {
+			return false;
+		}
+
+		$legacy = $this->get_legacy_backup_abspath( $image );
+
+		if ( empty( $legacy ) || ! @file_exists( $legacy ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return true;
+		}
+
+		// Bounded to the gallery directory and to the "*_backup" extension allow-list, for the same
+		// reason every other unlink here is: the filename this path is built from comes out of the
+		// database and is writable through the editing endpoints.
+		$gallery_abspath = $this->get_gallery_abspath( $image->galleryid );
+
+		$removed = ! empty( $gallery_abspath )
+			&& $this->is_deletion_path_allowed( $gallery_abspath, $legacy )
+			&& $this->is_removable_image_path( $legacy )
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink, WordPress.PHP.NoSilencedErrors.Discouraged
+			&& @unlink( $legacy );
+
+		// Logged, because the caller has just written the relocated copy and will carry on as if
+		// the move completed. When this fails the site holds two copies of the master and the old
+		// one is still at the anonymously derivable "<thumbnail path>_backup" URL that #1107 is
+		// about - every later read resolves to the relocated copy, so nothing would ever touch the
+		// exposed one again or say that it is there.
+		if ( ! $removed ) {
+			$this->log_path_refusal(
+				sprintf(
+					'NextGEN Gallery: kept the superseded original at %s for image #%s; it stays web-readable until it is removed.',
+					$legacy,
+					isset( $image->pid ) ? $image->pid : '?'
+				),
+				self::REFUSAL_LEGACY_BACKUP
+			);
+		}
+
+		return $removed;
+	}
+
+	/**
+	 * The pre-#1107 location of an image's original: a sibling of the served file.
+	 *
+	 * Only migration and the read fallback in resolve_backup_abspath() should need this. New
+	 * originals are never written here.
+	 *
+	 * @param int|object $image Image id or entity.
+	 * @return string|null
+	 */
+	public function get_legacy_backup_abspath( $image ) {
+		$image_path = $this->get_image_abspath( $image, 'full' );
+
+		return $image_path ? $image_path . '_backup' : null;
+	}
+
+	/**
+	 * Creates and hardens the originals directory for an image's gallery.
+	 *
+	 * @param int|object $image Image id or entity.
+	 * @return string|null The directory, or null when it could not be created.
+	 */
+	public function prepare_originals_dir( $image ) {
+		if ( is_numeric( $image ) ) {
+			$image = $this->image_mapper->find( $image );
+		}
+
+		if ( ! is_object( $image ) || empty( $image->galleryid ) ) {
+			return null;
+		}
+
+		$dir = $this->get_originals_abspath( $image->galleryid );
+
+		if ( empty( $dir ) ) {
+			return null;
+		}
+
+		if ( ! @is_dir( $dir ) && ! wp_mkdir_p( $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			// Deliberately names the gallery and the shared base, never $dir: $dir carries the
+			// keyed segment, which is the primary control for every original on the site, and
+			// log_path_refusal() writes through error_log() - which on a default install is
+			// wp-content/debug.log, a web-served file. The key never rotates, so one logged line
+			// would stay valid for the life of the site.
+			$this->log_path_refusal(
+				sprintf(
+					'NextGEN Gallery: could not create the originals directory for gallery #%s under %s; this image keeps no untouched original.',
+					isset( $image->galleryid ) ? $image->galleryid : '?',
+					$this->get_originals_base()
+				),
+				self::REFUSAL_ORIGINALS_DIR
+			);
+
+			return null;
+		}
+
+		// Hardening the root, not the per-gallery directory: an Apache deny rule is inherited by
+		// every subdirectory, so one file at the root covers every gallery and there is nothing to
+		// re-write when a gallery is added.
+		//
+		// A failed guard is logged but does not fail the write. The random path segment is the
+		// primary control and it still holds; refusing to keep an original because a defence-in-
+		// depth file could not be written would trade a real feature for no security gain.
+		if ( ! $this->harden_originals_root() ) {
+			$this->log_path_refusal(
+				sprintf( 'NextGEN Gallery: could not write the deny rule under %s; image originals are stored there behind an unguessable path only.', $this->get_originals_base() ),
+				self::REFUSAL_ORIGINALS_GUARD
+			);
+		}
+
+		return $dir;
+	}
+
+	/**
+	 * Writes the deny rule and directory-index stub at the originals root.
+	 *
+	 * Defence in depth, not the fix: per-directory configuration is Apache-specific, which is
+	 * exactly why the random path segment above exists. What this adds is that on the Apache and
+	 * LiteSpeed majority the originals stay unreachable even if that segment leaks, and that the
+	 * root cannot be listed to discover it.
+	 *
+	 * Runs at most once per request once it has succeeded.
+	 *
+	 * @return bool Whether both the base and the keyed directory are guarded.
+	 */
+	public function harden_originals_root() {
+		// Caches success only, per blog. Latching unconditionally - as this first did, by setting
+		// the flag before doing the work - meant one failed attempt suppressed every retry for the
+		// rest of the request, including after prepare_originals_dir() had just created the
+		// directory the first attempt found missing. Keyed by blog because the base it guards is
+		// per-blog under multisite: a single flag let the first blog's success skip the guard for
+		// every other blog visited in the same request.
+		static $hardened = [];
+
+		$blog = function_exists( 'get_current_blog_id' ) ? (int) get_current_blog_id() : 0;
+
+		if ( ! empty( $hardened[ $blog ] ) ) {
+			return true;
+		}
+
+		$ok   = true;
+		$root = $this->get_originals_root();
+
+		if ( empty( $root ) ) {
+			return false;
+		}
+
+		// Both the shared base and the keyed directory under it: the base is the one an attacker
+		// can name, so it is the one that must not be listable - a directory index there would
+		// disclose the keyed segment that is the primary control.
+		foreach ( [ $this->get_originals_base(), $root ] as $dir ) {
+			if ( ! @is_dir( $dir ) && ! wp_mkdir_p( $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				$ok = false;
+				continue;
+			}
+
+			if ( ! $this->write_directory_guard( $dir, self::guard_lines_deny_all() ) ) {
+				$ok = false;
+			}
+		}
+
+		$hardened[ $blog ] = $ok;
+
+		return $ok;
+	}
+
+	/**
+	 * Apache directives denying every request below a directory.
+	 *
+	 * Each directive is wrapped in an IfModule guard so that a host without the module serves the
+	 * directory as before instead of returning 500 for the whole tree - a broken .htaccess written
+	 * into wp-content would take out more than the originals.
+	 *
+	 * @return string[]
+	 */
+	private static function guard_lines_deny_all() {
+		return [
+			'<IfModule mod_authz_core.c>',
+			'	Require all denied',
+			'</IfModule>',
+			'<IfModule !mod_authz_core.c>',
+			'	<IfModule mod_access_compat.c>',
+			'		Order allow,deny',
+			'		Deny from all',
+			'	</IfModule>',
+			'</IfModule>',
+		];
+	}
+
+	/**
+	 * Writes an .htaccess guard plus an index.php stub into a directory.
+	 *
+	 * Writing goes through insert_with_markers(), so a guard is updated in place on later runs and
+	 * anything the site owner put in the same file is left untouched.
+	 *
+	 * @param string   $dir   Absolute path of the directory to guard.
+	 * @param string[] $lines Directives to write between the markers.
+	 * @return bool Whether the deny rule is now in place.
+	 */
+	public function write_directory_guard( $dir, array $lines ) {
+		if ( empty( $dir ) || ! @is_dir( $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return false;
+		}
+
+		// Stops a directory index from listing what the deny rule is protecting (and, at the
+		// originals root, from disclosing the random segment) on a host that ignores .htaccess.
+		$index = path_join( $dir, 'index.php' );
+		if ( ! @file_exists( $index ) // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+			&& false === @file_put_contents( $index, self::GUARD_INDEX_CONTENTS ) ) {
+			// Counted as failure: on a host that ignores .htaccess the stub is the only thing
+			// stopping a directory index from disclosing the keyed segment, so reporting success
+			// with it missing would leave half the guard absent with nothing saying so.
+			return false;
+		}
+
+		$htaccess = path_join( $dir, '.htaccess' );
+
+		if ( ! function_exists( 'insert_with_markers' ) ) {
+			if ( ! @is_readable( ABSPATH . 'wp-admin/includes/misc.php' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				return false;
+			}
+			require_once ABSPATH . 'wp-admin/includes/misc.php';
+		}
+
+		// insert_with_markers() refuses a file it cannot write and returns false; it also needs the
+		// file to exist before it will append to it.
+		if ( ! @file_exists( $htaccess ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			if ( false === @file_put_contents( $htaccess, '' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+				return false;
+			}
+		}
+
+		return (bool) insert_with_markers( $htaccess, 'NextGEN Gallery Originals', $lines );
+	}
+
+	/**
+	 * Apache directives denying the "*_backup" originals inside a web-served gallery directory.
+	 *
+	 * RedirectMatch, from mod_alias, deliberately. The container form this file uses for the
+	 * originals root needs AllowOverride All for <FilesMatch> and AuthConfig for Require, and on a
+	 * host with AllowOverride FileInfo - common hardening, and enough for WordPress's own rewrite
+	 * block - Apache aborts with "not allowed here" and returns 500 for every request under the
+	 * directory, which here means every image in the gallery. RedirectMatch needs only FileInfo, so
+	 * the worst case on a host that does not allow it is that the file is ignored.
+	 *
+	 * The gallery directory has to keep serving its images, so this denies the originals by name
+	 * rather than denying the directory.
+	 *
+	 * @return string[]
+	 */
+	private static function guard_lines_deny_backups() {
+		return [
+			'<IfModule mod_alias.c>',
+			chr( 9 ) . 'RedirectMatch 403 "_backup$"',
+			'</IfModule>',
+		];
+	}
+
+	/**
+	 * Writes the "*_backup" deny rule into a gallery's own directory.
+	 *
+	 * Defence in depth, for the originals the relocation cannot move: a gallery given up on after
+	 * the retry bound, an orphan in a shared or "keep original location" directory, a filename the
+	 * sweep does not recognise as an image, and siblings that reappear after the migration has
+	 * finished (a downgrade then re-upgrade, a files-only restore). Those files sit at the
+	 * anonymously derivable URL #1107 is about, and nothing else in the free plugin covers them.
+	 *
+	 * Apache and LiteSpeed only. nginx and IIS ignore it, which is why relocating the originals,
+	 * not this, is the fix. Pro's image-protection module writes this file wholesale rather than
+	 * through insert_with_markers(), so on a Pro site with that module active this block can be
+	 * dropped on its next sweep; Pro writes an equivalent rule of its own in that case.
+	 *
+	 * @param int|object $gallery Gallery id or entity.
+	 * @return bool
+	 */
+	public function protect_gallery_directory( $gallery ) {
+		return $this->protect_directory( $this->get_gallery_abspath( $gallery ) );
+	}
+
+	/**
+	 * Writes the "*_backup" deny rule into a gallery directory given by path.
+	 *
+	 * The path form exists for the directories that have no gallery row to look an abspath up
+	 * from: a folder left behind by a gallery deleted with "delete images" off still holds its
+	 * originals and still serves them. See protect_gallery_directory() for what the rule is and
+	 * which servers honour it.
+	 *
+	 * @param string $abspath Absolute path to a gallery directory.
+	 * @return bool
+	 */
+	public function protect_directory( $abspath ) {
+		if ( empty( $abspath ) || ! @is_dir( $abspath ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return false;
+		}
+
+		// Memoised per request, successes only: import_image_file() calls this per upload, so a
+		// bulk import would otherwise rewrite the same .htaccess once per image. A failure is not
+		// cached - whatever blocked the write may be gone by the next call. Keyed by blog, since
+		// this plugin switches blogs mid-request.
+		$blog = function_exists( 'get_current_blog_id' ) ? (int) get_current_blog_id() : 0;
+		$memo = $blog . '|' . wp_normalize_path( $abspath );
+
+		if ( isset( self::$protected_dirs_cache[ $memo ] ) ) {
+			return true;
+		}
+
+		// Never write into one of the shared bases themselves. A "keep original location" import
+		// can point a gallery at the uploads root, where a deny rule would reach unrelated media,
+		// and a gallerypath set to the content root would be worse still.
+		if ( ! $this->is_gallery_directory_deletable( $abspath ) ) {
+			return false;
+		}
+
+		if ( ! $this->write_directory_guard( $abspath, self::guard_lines_deny_backups() ) ) {
+			return false;
+		}
+
+		self::$protected_dirs_cache[ $memo ] = true;
+
+		return true;
+	}
+
+	/**
+	 * Whether a path resolves inside the originals root.
+	 *
+	 * @param string $path Absolute path.
+	 * @return bool
+	 */
+	public function is_path_within_originals_root( $path ) {
+		if ( empty( $path ) || ! is_string( $path ) ) {
+			return false;
+		}
+
+		$root   = $this->canonicalize_path( $this->get_originals_root() );
+		$target = $this->canonicalize_path( $path );
+
+		return '' !== $root && '' !== $target && $this->path_contains( $root, $target );
+	}
+
 	public function get_gallery_root() {
 		return wp_normalize_path( Filesystem::get_instance()->get_document_root( 'galleries' ) );
 	}
@@ -1485,15 +2658,18 @@ class Manager {
 			// NGG_GALLERY_ROOT_TYPE is set to 'content', then we need to strip out the /wp-content
 			// from the start of the gallery path.
 			if ( NGG_GALLERY_ROOT_TYPE === 'content' ) {
-				$retval = preg_replace( '#^/?wp-content#', '', $retval );
+				$retval = preg_replace( '#^/?wp-content#', '', (string) $retval );
 			}
 
-			// Ensure that the path is absolute.
-			if ( strpos( $retval, $gallery_root ) !== 0 ) {
+			// Ensure that the path is absolute. Tested on whole path segments, so a directory
+			// that merely starts with the root's name is not mistaken for the root itself.
+			if ( ! $this->is_absolute_gallery_path( $retval ) ) {
 
 				// path_join() behaves funny - if the second argument starts with a slash,
-				// it won't join the two paths together.
-				$retval = preg_replace( '#^/#', '', $retval );
+				// it won't join the two paths together. A gallery with neither a path nor a
+				// slug left $retval null, which preg_replace() deprecates (#1416); as before,
+				// it resolves to the gallery root.
+				$retval = preg_replace( '#^/#', '', (string) $retval );
 				$retval = path_join( $gallery_root, $retval );
 			}
 
@@ -1514,7 +2690,12 @@ class Manager {
 	public function get_gallery_abspath( $gallery ) {
 		$gallery_id = is_numeric( $gallery ) ? $gallery : ( is_object( $gallery ) && isset( $gallery->gid ) ? $gallery->gid : null );
 
-		if ( ! $gallery_id || ! isset( self::$gallery_abspath_cache[ $gallery_id ] ) ) {
+		// An unsaved gallery has no id to cache under (null offsets are deprecated on PHP 8.5).
+		if ( ! $gallery_id ) {
+			return $this->get_computed_gallery_abspath( $gallery );
+		}
+
+		if ( ! isset( self::$gallery_abspath_cache[ $gallery_id ] ) ) {
 			self::$gallery_abspath_cache[ $gallery_id ] = $this->get_computed_gallery_abspath( $gallery );
 		}
 
@@ -1528,7 +2709,52 @@ class Manager {
 			return $this->get_gallery_abspath( $gallery );
 		}
 
-		return str_replace( $this->get_gallery_root(), '', $this->get_gallery_abspath( $gallery ) );
+		$abspath = $this->get_gallery_abspath( $gallery );
+
+		// Only strip the root off a whole path segment; an unanchored replace cut into the first
+		// folder name of a sibling directory. A path outside the root is returned as it stands.
+		if ( 0 === strpos( (string) $abspath, trailingslashit( $root ) ) ) {
+			return substr( $abspath, strlen( $root ) );
+		}
+
+		return $abspath;
+	}
+
+	/**
+	 * Whether a stored gallery path already points inside a known gallery location, and so needs
+	 * no joining onto the gallery root.
+	 *
+	 * @param string $path A gallery path as stored, absolute or relative.
+	 * @return bool
+	 */
+	protected function is_absolute_gallery_path( $path ) {
+		$path = wp_normalize_path( (string) $path );
+
+		// Absoluteness is a lexical question, so it is answered lexically. canonicalize_path()
+		// returns '' both for a relative path and for a failed realpath(), and reading the
+		// second as "relative" would join the root onto a path that already has one - on
+		// exactly the open_basedir / chroot / WP VIP / IIS hosts is_path_contained() documents
+		// a lexical fallback for.
+		if ( '' === $path || ( '/' !== $path[0] && ! preg_match( '#^[A-Za-z]:/#', $path ) ) ) {
+			return false;
+		}
+
+		// Under the gallery root, on a path boundary. Through path_contains() rather than a
+		// fourth inline copy of it: that one is already purely lexical, so it costs no
+		// filesystem access here, and it carries the degenerate-base guard (96fe6832) that an
+		// inline test would drop on a host whose document root is "/".
+		if ( $this->path_contains( wp_normalize_path( $this->get_gallery_root() ), $path ) ) {
+			return true;
+		}
+
+		// Otherwise it has to be a known gallery location, which is what admits a path stored
+		// beside the root. Same lexical fallback as is_path_contained() for the hosts above.
+		$canonical = $this->canonicalize_path( $path );
+		if ( '' === $canonical ) {
+			$canonical = $this->collapse_path_traversal( $path );
+		}
+
+		return '' !== $canonical && $this->is_within_gallery_locations( rtrim( $canonical, '/' ) );
 	}
 
 	/**
@@ -1541,6 +2767,10 @@ class Manager {
 	public function get_computed_image_abspath( $image, $size = 'full', $check_existance = false ) {
 		$retval           = null;
 		$containment_base = null;
+
+		// The Pro Lightbox share page passes a null size when its link names none, and the string
+		// functions below deprecate null. It resolves like '', as before.
+		$size = (string) $size;
 
 		// If we have the id, get the actual image entity.
 		if ( is_numeric( $image ) ) {
@@ -1561,10 +2791,18 @@ class Manager {
 						$retval = \path_join( $gallery_path, $image->filename );
 						break;
 
+					// Originals live under their own root, outside the web-served gallery
+					// directory, so the containment base for this size is that root rather than
+					// the gallery directory - see get_originals_abspath() and #1107. A legacy
+					// original that the migration has not moved yet still resolves inside the
+					// gallery directory, which is why the base is chosen from the resolved path
+					// instead of from the size name.
 					case 'backup':
-						$retval = \path_join( $gallery_path, $image->filename . '_backup' );
-						if ( ! @file_exists( $retval ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+						$retval = $this->resolve_backup_abspath( $image );
+						if ( empty( $retval ) || ! @file_exists( $retval ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 							$retval = \path_join( $gallery_path, $image->filename );
+						} elseif ( $this->is_path_within_originals_root( $retval ) ) {
+							$containment_base = $this->get_originals_abspath( $image->galleryid );
 						}
 						break;
 
@@ -1640,7 +2878,19 @@ class Manager {
 				// Through log_path_refusal(): every occurrence under WP_DEBUG, at most one line per
 				// hour without it. This runs once per image per request, so an ungated line would
 				// grow the log on every visitor request.
-				if ( $retval && ! $this->is_path_within_gallery_dir( $gallery_path, $retval ) ) {
+				// An original resolved into the originals root is legitimately outside the gallery
+				// directory; its own containment base was set above, and the generic check below
+				// enforces it. Every other size must still resolve inside the gallery directory.
+				//
+				// Keyed on the size rather than on "$containment_base changed": $containment_base
+				// is assigned in several branches of the switch, so an identity comparison would
+				// hand this bypass to any future branch that reassigns it. This gate is the #933
+				// containment check and it should only ever be relaxed for the one size that is
+				// stored outside the gallery directory by design.
+				$outside_gallery_dir_allowed = 'backup' === $size
+					&& $containment_base !== $gallery_path;
+
+				if ( $retval && ! $outside_gallery_dir_allowed && ! $this->is_path_within_gallery_dir( $gallery_path, $retval ) ) {
 					$this->log_path_refusal(
 						sprintf(
 							'NextGEN Gallery: refused stored path for image #%s (gallery #%s, size "%s") - %s does not resolve inside the gallery directory (%s)',
@@ -1895,51 +3145,190 @@ class Manager {
 							'width'  => $new_dims['real_width'],
 							'height' => $new_dims['real_height'],
 						];
-					} elseif ( isset( $image->meta_data['full']['width'], $image->meta_data['full']['height'] ) ) {
+					} else {
 						// CDN/offload: local file absent, so getimagesize() cannot run. Derive dimensions
 						// from stored full-size meta instead so dynamic-thumbnail displays (e.g. Pro Mosaic)
 						// don't collapse to 0×0. Mirrors get_computed_image_url()'s meta-derived fallback.
-						$fw     = (int) $image->meta_data['full']['width'];
-						$fh     = (int) $image->meta_data['full']['height'];
-						$params = $this->get_image_size_params( $image, $size );
-						$bw     = ! empty( $params['width'] ) ? (int) $params['width'] : 0;
-						$bh     = ! empty( $params['height'] ) ? (int) $params['height'] : 0;
-
-						if ( ! empty( $params['crop'] ) && $bw && $bh ) {
-							$retval = [
-								'width'  => $bw,
-								'height' => $bh,
-							];
-						} elseif ( $fw && $fh ) {
-							$ratio = $fw / $fh;
-							if ( $bw && $bh ) {
-								$w = $bw;
-								$h = (int) round( $bw / $ratio );
-								if ( $h > $bh ) {
-									$h = $bh;
-									$w = (int) round( $bh * $ratio );
-								}
-							} elseif ( $bw ) {
-								$w = $bw;
-								$h = (int) round( $bw / $ratio );
-							} elseif ( $bh ) {
-								$h = $bh;
-								$w = (int) round( $bh * $ratio );
-							} else {
-								$w = $fw;
-								$h = $fh;
-							}
-							$retval = [
-								'width'  => $w,
-								'height' => $h,
-							];
-						}
+						$retval = $this->calculate_dimensions_from_full_meta( $image, $size );
 					}
 				}
 			}
 		}
 
 		return $retval;
+	}
+
+	/**
+	 * Gets the dimensions for a particular-sized image, falling back to the dimensions that size
+	 * is configured to render at.
+	 *
+	 * A null return from get_image_dimensions() is legitimate - the stored meta has no entry for
+	 * the size and the sized file cannot be measured - which leaves display templates with
+	 * nothing to print. Callers that need a width and a height should use this instead of
+	 * guarding the null themselves.
+	 *
+	 * @param int|object $image Image entity or image id.
+	 * @param string     $size  Named image size.
+	 * @return null|array Array with 'width' and 'height' keys, or null when nothing resolves them.
+	 */
+	public function get_image_dimensions_or_default( $image, $size = 'full' ) {
+		$dimensions = $this->get_image_dimensions( $image, $size );
+
+		if ( is_array( $dimensions ) && ! empty( $dimensions['width'] ) && ! empty( $dimensions['height'] ) ) {
+			return $dimensions;
+		}
+
+		if ( is_numeric( $image ) ) {
+			$image = $this->image_mapper->find( $image );
+		}
+
+		if ( ! $image ) {
+			return null;
+		}
+
+		$size = $this->normalize_image_size_name( $size );
+		if ( ! $size ) {
+			$size = 'full';
+		}
+
+		list( $original_width, $original_height ) = $this->get_stored_original_dimensions( $image );
+
+		// The original size needs no fitting, since it is the original.
+		if ( 'full' === $size ) {
+			return $original_width && $original_height
+				? [
+					'width'  => $original_width,
+					'height' => $original_height,
+				]
+				: null;
+		}
+
+		$params = $this->get_image_size_params( $image, $size );
+		$box    = [
+			'width'  => ! empty( $params['width'] ) ? (int) $params['width'] : 0,
+			'height' => ! empty( $params['height'] ) ? (int) $params['height'] : 0,
+		];
+
+		// The generator never upscales - calculate_image_clone_result() clamps the requested
+		// size down to the original before cropping or constraining - so the configured size is
+		// only an upper bound on what was actually written out.
+		if ( $original_width && $box['width'] ) {
+			$box['width'] = min( $box['width'], $original_width );
+		}
+
+		if ( $original_height && $box['height'] ) {
+			$box['height'] = min( $box['height'], $original_height );
+		}
+
+		// A cropped size is written out at exactly the dimensions configured for it.
+		if ( ! empty( $params['crop'] ) && $box['width'] && $box['height'] ) {
+			return $box;
+		}
+
+		// Only the original's ratio can say what an uncropped size renders at, so with no stored
+		// dimensions the answer stays unknown. The configured box would be a guess at the ratio,
+		// and a template's width attribute is not overridden by the stylesheet the way its
+		// height is, so a wrong guess would stretch the image rather than just mis-reserve space.
+		return $this->fit_dimensions_to_box( $original_width, $original_height, $box['width'], $box['height'] );
+	}
+
+	/**
+	 * Reads the image's original dimensions out of its stored meta.
+	 *
+	 * They are recorded twice by update_image_dimension_metadata(), under 'full' and at the top
+	 * level, and records written by older versions or left behind by a migration can carry only
+	 * one of the two.
+	 *
+	 * @param object $image Image entity.
+	 * @return array{0: int, 1: int} Width and height, each 0 when unknown.
+	 */
+	private function get_stored_original_dimensions( $image ) {
+		if ( isset( $image->meta_data['full']['width'], $image->meta_data['full']['height'] ) ) {
+			return [ (int) $image->meta_data['full']['width'], (int) $image->meta_data['full']['height'] ];
+		}
+
+		if ( isset( $image->meta_data['width'], $image->meta_data['height'] ) ) {
+			return [ (int) $image->meta_data['width'], (int) $image->meta_data['height'] ];
+		}
+
+		return [ 0, 0 ];
+	}
+
+	/**
+	 * Works out what a named size renders at from the image's stored full-size meta.
+	 *
+	 * Used when the sized file itself cannot be measured, so the original dimensions and the
+	 * parameters configured for the size are all there is to go on.
+	 *
+	 * @param object $image Image entity.
+	 * @param string $size  Named image size.
+	 * @return null|array Array with 'width' and 'height' keys, or null when the original size is unknown.
+	 */
+	private function calculate_dimensions_from_full_meta( $image, $size ) {
+		if ( ! isset( $image->meta_data['full']['width'], $image->meta_data['full']['height'] ) ) {
+			return null;
+		}
+
+		$params = $this->get_image_size_params( $image, $size );
+		$box_w  = ! empty( $params['width'] ) ? (int) $params['width'] : 0;
+		$box_h  = ! empty( $params['height'] ) ? (int) $params['height'] : 0;
+
+		if ( ! empty( $params['crop'] ) && $box_w && $box_h ) {
+			return [
+				'width'  => $box_w,
+				'height' => $box_h,
+			];
+		}
+
+		return $this->fit_dimensions_to_box(
+			(int) $image->meta_data['full']['width'],
+			(int) $image->meta_data['full']['height'],
+			$box_w,
+			$box_h
+		);
+	}
+
+	/**
+	 * Scales the given dimensions to fit inside a box, keeping their ratio.
+	 *
+	 * Either bound may be zero, meaning unconstrained; with neither bound set the dimensions
+	 * are returned as they came in.
+	 *
+	 * @param int $width  Source width.
+	 * @param int $height Source height.
+	 * @param int $box_w  Width bound, or 0.
+	 * @param int $box_h  Height bound, or 0.
+	 * @return null|array Array with 'width' and 'height' keys, or null when the source has no size.
+	 */
+	private function fit_dimensions_to_box( $width, $height, $box_w, $box_h ) {
+		if ( ! $width || ! $height ) {
+			return null;
+		}
+
+		$ratio = $width / $height;
+
+		if ( $box_w && $box_h ) {
+			$w = $box_w;
+			$h = (int) round( $box_w / $ratio );
+			if ( $h > $box_h ) {
+				$h = $box_h;
+				$w = (int) round( $box_h * $ratio );
+			}
+		} elseif ( $box_w ) {
+			$w = $box_w;
+			$h = (int) round( $box_w / $ratio );
+		} elseif ( $box_h ) {
+			$h = $box_h;
+			$w = (int) round( $box_h * $ratio );
+		} else {
+			$w = $width;
+			$h = $height;
+		}
+
+		return [
+			'width'  => $w,
+			'height' => $h,
+		];
 	}
 
 	public function get_image_format_list() {
@@ -2014,6 +3403,17 @@ class Manager {
 	}
 
 	public function get_computed_image_url( $image, $size = 'full' ) {
+		// Originals are not web-addressable, by design (#1107). Refused here rather than at each
+		// caller because the keyed path segment is the primary control: with
+		// NGG_GALLERY_ROOT_TYPE = 'content' the gallery root is WP_CONTENT_DIR, so the generic
+		// "strip the root, prefix the content URL" logic below would happily mint
+		// <WP_CONTENT_URL>/ngg-originals/<key>/... and print the secret into markup or a REST
+		// payload, handing over every original on the site. No caller does this today; this makes
+		// it so none can.
+		if ( 'backup' === $this->normalize_image_size_name( $size ) ) {
+			return null;
+		}
+
 		$retval    = null;
 		$dynthumbs = \Imagely\NGG\DynamicThumbnails\Manager::get_instance();
 
@@ -2051,27 +3451,155 @@ class Manager {
 
 		// Assuming we have an abspath, we can translate that to a url.
 		if ( $image_abspath ) {
-
-			// Replace the gallery root with the proper url segment.
-			$gallery_root = preg_quote( $this->get_gallery_root(), '#' );
-			$image_uri    = preg_replace(
-				"#^{$gallery_root}#",
-				'',
-				$image_abspath
-			);
-
-			// Url encode each uri segment.
-			$segments  = explode( '/', $image_uri );
-			$segments  = array_map( 'rawurlencode', $segments );
-			$image_uri = preg_replace( '#^/#', '', implode( '/', $segments ) );
-
-			// Join gallery root and image uri.
-			$gallery_root = trailingslashit( NGG_GALLERY_ROOT_TYPE == 'site' ? site_url() : WP_CONTENT_URL );
-			$gallery_root = is_ssl() ? str_replace( 'http:', 'https:', $gallery_root ) : $gallery_root;
-			$retval       = $gallery_root . $image_uri;
+			$retval = $this->image_abspath_to_url( $image_abspath );
 		}
 
 		return $retval;
+	}
+
+	/**
+	 * Turns an absolute image path into a public URL.
+	 *
+	 * The path is made relative to a directory whose URL is known, matched on whole path segments.
+	 * An unanchored strip cut into the first folder name whenever a directory sat beside the
+	 * gallery root under a name beginning with it: "/x/wp" off "/x/wp-content/uploads/..." left
+	 * "-content/uploads/...". Reachable because image paths are canonicalized before they get
+	 * here, so a gallery stored as "../wp-content/uploads/<slug>/" - which long-lived installs
+	 * still hold, from before ".." was rejected in gallery paths - resolves outside the root.
+	 *
+	 * @param string $image_abspath Absolute path of an image file.
+	 * @return string|null Public URL, or null when $image_abspath is empty.
+	 */
+	protected function image_abspath_to_url( $image_abspath ) {
+		$path = wp_normalize_path( (string) $image_abspath );
+
+		if ( '' === $path ) {
+			return null;
+		}
+
+		// The path arrives only lexically canonicalized, so it is compared in both forms against
+		// anchors that carry both - a symlinked uploads or WordPress directory matches one of them.
+		$candidates = [ $path ];
+		$resolved   = $this->canonicalize_path( $path );
+		if ( '' !== $resolved && $resolved !== $path ) {
+			$candidates[] = $resolved;
+		}
+
+		foreach ( $this->get_url_anchors() as $dir => $base_url ) {
+			foreach ( $candidates as $candidate ) {
+				if ( 0 !== strpos( $candidate, $dir ) ) {
+					continue;
+				}
+
+				// Url encode each uri segment.
+				$segments = array_map( 'rawurlencode', explode( '/', substr( $candidate, strlen( $dir ) ) ) );
+				$url      = $base_url . implode( '/', $segments );
+
+				return is_ssl() ? str_replace( 'http:', 'https:', $url ) : $url;
+			}
+		}
+
+		// Throttled, because this runs per image per size on every front-end render. Logged at
+		// all because the fallback below can only produce a working URL by luck, and a wrong
+		// image URL leaves nothing for support to search for. Tags stripped with the newlines
+		// too: the path carries a filename read from the database.
+		$this->log_path_refusal(
+			sprintf(
+				'NextGEN Gallery: %s is not inside any directory whose URL is known; falling back to the gallery root URL',
+				wp_strip_all_tags( $path, true )
+			),
+			self::REFUSAL_URL_UNMAPPED
+		);
+
+		/*
+		 * Last resort: what this function did before it matched on path boundaries - strip the
+		 * root where it is a literal prefix and hang the rest off the gallery root URL.
+		 *
+		 * Only reached by a path no known directory contains: a stream-wrapped uploads base
+		 * (s3://, iu://), or a document root of "/" whose anchor the degenerate-base guard
+		 * drops. Returning null instead would be a new behaviour for those installs - it would
+		 * blank images that currently render, and hand null to the offload filters above and to
+		 * the placeholder substitution in resolve_image_url(), both of which expect a string.
+		 */
+		$root      = wp_normalize_path( rtrim( $this->get_gallery_root(), '/' ) );
+		$remainder = ( '' !== $root && 0 === strpos( $path, $root ) ) ? substr( $path, strlen( $root ) ) : $path;
+		$segments  = array_map( 'rawurlencode', explode( '/', ltrim( $remainder, '/' ) ) );
+		$base_url  = trailingslashit( NGG_GALLERY_ROOT_TYPE === 'site' ? site_url() : WP_CONTENT_URL );
+		$url       = $base_url . implode( '/', $segments );
+
+		return is_ssl() ? str_replace( 'http:', 'https:', $url ) : $url;
+	}
+
+	/**
+	 * Directories whose public URL is known, as a map of trailing-slashed canonical directory to
+	 * trailing-slashed base URL.
+	 *
+	 * The gallery root comes first so a gallery under the configured storage root keeps resolving
+	 * through the gallery root URL exactly as before. Uploads comes before WP_CONTENT_DIR because
+	 * "upload_path" can move uploads out of wp-content, which then does not contain it.
+	 *
+	 * @return array
+	 */
+	protected function get_url_anchors() {
+		$uploads = wp_get_upload_dir();
+		$pairs   = [
+			[
+				$this->get_gallery_root(),
+				NGG_GALLERY_ROOT_TYPE === 'site' ? site_url() : WP_CONTENT_URL,
+			],
+			[
+				isset( $uploads['basedir'] ) ? $uploads['basedir'] : '',
+				isset( $uploads['baseurl'] ) ? $uploads['baseurl'] : '',
+			],
+			[ WP_CONTENT_DIR, WP_CONTENT_URL ],
+			[ ABSPATH, site_url() ],
+		];
+
+		// Keyed on the directories themselves: the uploads base is filterable and switchable at
+		// runtime. Resolving the pairs is cheap; what the cache saves is the realpath() walk.
+		$key = md5( (string) wp_json_encode( $pairs ) );
+
+		if ( isset( self::$url_anchors_cache[ $key ] ) ) {
+			return self::$url_anchors_cache[ $key ];
+		}
+
+		$anchors = [];
+
+		foreach ( $pairs as $pair ) {
+			list( $dir, $url ) = $pair;
+
+			if ( ! is_string( $dir ) || ! is_string( $url ) || '' === trim( $dir ) || '' === trim( $url ) ) {
+				continue;
+			}
+
+			// Three forms per directory. WordPress hands back "upload_path" unresolved
+			// (".../wordpress/../wp-content/uploads"), hence the two canonical ones; the raw form
+			// is what makes a stream-wrapped base ("s3://bucket/uploads") matchable at all, since
+			// both canonicalizers mangle or reject a wrapper while the image path keeps it.
+			foreach ( [ wp_normalize_path( $dir ), Security::canonicalize_path( $dir ), $this->canonicalize_path( $dir ) ] as $canonical ) {
+				if ( ! is_string( $canonical ) || '' === $canonical ) {
+					continue;
+				}
+
+				$canonical = trailingslashit( $canonical );
+
+				// Same guard and prefix pattern as Security::path_is_within(): a directory that
+				// reduces to the filesystem root prefixes every path and would answer for all.
+				$body = preg_replace( '#^(?://[^/]+/|[a-zA-Z]:/|/)#', '', $canonical );
+				if ( '' === rtrim( (string) $body, '/' ) ) {
+					continue;
+				}
+
+				// First anchor to claim a directory keeps it, so the ordering above holds.
+				if ( ! isset( $anchors[ $canonical ] ) ) {
+					$anchors[ $canonical ] = trailingslashit( $url );
+				}
+			}
+		}
+
+		self::$url_anchors_cache[ $key ] = $anchors;
+
+		return $anchors;
 	}
 
 	public function normalize_image_size_name( $size = 'full' ) {
@@ -2189,8 +3717,9 @@ class Manager {
 							$params['height'] = $settings->imgHeight;
 						}
 					}
-				} elseif ( isset( $image->meta_data ) && isset( $image->meta_data[ $size ] ) ) {
-					// Only re-use old sizes as last resort.
+				} elseif ( isset( $image->meta_data ) && isset( $image->meta_data[ $size ] ) && is_array( $image->meta_data[ $size ] ) ) {
+					// Only re-use old sizes as last resort. is_array(): corrupt stored meta (the
+					// literal string "Array") would make the offset reads below fatal on PHP 8.
 					$dimensions = $image->meta_data[ $size ];
 
 					if ( ! isset( $params['width'] ) ) {
@@ -2319,6 +3848,15 @@ class Manager {
 			}
 		}
 
+		// Our own deny rule and index stub: not image files, so the allow-list above cannot remove
+		// them, and they would keep the directory alive forever. They go only once nothing else is
+		// left, because the rule is the one thing keeping a "*_backup" the allow-list could not
+		// remove from being web-readable again - the migration treats jpe/jfif/tif/bmp/avif/heic
+		// as masters, and none of those is in the configured upload types.
+		if ( $this->holds_nothing_but_guard( $abspath ) ) {
+			$this->remove_directory_guard( $abspath );
+		}
+
 		// DO NOT remove directories that still have files in them. Note: '.' and '..' are included with getSize().
 		$empty = true;
 		foreach ( $iterator as $file ) {
@@ -2334,12 +3872,115 @@ class Manager {
 	}
 
 	/**
+	 * Whether a directory contains nothing but this plugin's guard files.
+	 *
+	 * Gates the removal in delete_gallery_directory(): the deny rule must outlive anything the
+	 * image allow-list could not unlink, or a surviving "*_backup" becomes web-readable again.
+	 * Unreadable counts as "not empty", so the rule stays on a guess rather than going.
+	 *
+	 * @param string $dir Absolute path to the directory.
+	 * @return bool
+	 */
+	public function holds_nothing_but_guard( $dir ) {
+		if ( empty( $dir ) || ! @is_dir( $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return false;
+		}
+
+		$entries = @scandir( $dir ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_scandir
+
+		if ( false === $entries ) {
+			// Unreadable: assume something is in there rather than drop the rule on a guess.
+			return false;
+		}
+
+		foreach ( $entries as $entry ) {
+			if ( '.' === $entry || '..' === $entry ) {
+				continue;
+			}
+
+			if ( '.htaccess' !== $entry && 'index.php' !== $entry ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Removes the guard this plugin wrote into a directory, and nothing else.
+	 *
+	 * Counterpart to write_directory_guard(). delete_gallery_directory() unlinks image files only,
+	 * by design, so the guard survived it and left every swept gallery folder behind as an empty
+	 * shell. It is called only once holds_nothing_but_guard() confirms nothing else is left.
+	 *
+	 * Narrow about what counts as ours: only the marker block is cut from the .htaccess, so
+	 * anything the site owner put in the same file stays, and the file itself goes only if nothing
+	 * but whitespace is left. The index stub is removed only when it matches GUARD_INDEX_CONTENTS
+	 * byte for byte, so a real index.php stays and keeps the directory alive.
+	 *
+	 * @param string $dir Absolute path to the directory.
+	 * @return void
+	 */
+	public function remove_directory_guard( $dir ) {
+		if ( empty( $dir ) || ! @is_dir( $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return;
+		}
+
+		$index = path_join( $dir, 'index.php' );
+
+		if ( @is_file( $index ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged
+			if ( self::GUARD_INDEX_CONTENTS === @file_get_contents( $index ) ) {
+				@unlink( $index ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink, WordPress.PHP.NoSilencedErrors.Discouraged
+			}
+		}
+
+		$htaccess = path_join( $dir, '.htaccess' );
+
+		if ( ! @is_file( $htaccess ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return;
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged
+		$contents = @file_get_contents( $htaccess );
+
+		if ( false === $contents ) {
+			return;
+		}
+
+		// Cut the block out rather than calling insert_with_markers() with an empty line set: that
+		// leaves the BEGIN/END markers and their "dynamically generated" preamble in place, so the
+		// file is never empty and the directory still cannot be removed.
+		$stripped = preg_replace(
+			'/\n*# BEGIN NextGEN Gallery Originals\n.*?# END NextGEN Gallery Originals[ \t]*\n?/s',
+			'',
+			$contents
+		);
+
+		if ( null === $stripped || $stripped === $contents ) {
+			return;
+		}
+
+		if ( '' === trim( $stripped ) ) {
+			@unlink( $htaccess ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink, WordPress.PHP.NoSilencedErrors.Discouraged
+
+			return;
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.PHP.NoSilencedErrors.Discouraged
+		@file_put_contents( $htaccess, $stripped, LOCK_EX );
+	}
+
+	/**
 	 * Copies images to another gallery.
 	 *
 	 * @param Image[]     $images
 	 * @param Gallery|int $dst_gallery
 	 *
-	 * @return int[]
+	 * @return int[] New image id, keyed by the id of the source image that produced it. A
+	 *               source id that failed to copy is simply absent as a key - callers that
+	 *               need to know what succeeded must check by source id, not by position,
+	 *               since a skipped source would otherwise shift every later id's index.
 	 */
 	public function copy_images( $images, $dst_gallery ) {
 		$retval = [];
@@ -2355,46 +3996,54 @@ class Manager {
 			$image_abspath  = $backup_abspath ? $backup_abspath : $this->get_image_abspath( $image );
 
 			if ( $image_abspath ) {
-				// Import the image; this will copy the main file.
-				$new_image_id = $this->import_image_file( $dst_gallery, $image_abspath, $image->filename );
+				try {
+					// Import the image; this will copy the main file.
+					$new_image_id = $this->import_image_file( $dst_gallery, $image_abspath, $image->filename );
 
-				if ( $new_image_id ) {
-					// Copy the properties of the old image.
-					$new_image = $image_mapper->find( $new_image_id );
-					foreach ( get_object_vars( $image ) as $key => $value ) {
-						// phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
-						if ( in_array( $key, [ 'pid', 'galleryid', 'meta_data', 'filename', 'sortorder', 'extras_post_id' ] ) ) {
-							continue;
-						}
-						$new_image->$key = $value;
-					}
-					$image_mapper->save( $new_image );
-
-					// Copy tags.
-					$tags = wp_get_object_terms( $image->pid, 'ngg_tag', 'fields=ids' );
-					$tags = array_map( 'intval', $tags );
-					wp_set_object_terms( $new_image_id, $tags, 'ngg_tag', true );
-
-					// Copy all of the generated versions (resized versions, watermarks, etc).
-					foreach ( $this->get_image_sizes( $image ) as $named_size ) {
-						// phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
-						if ( in_array( $named_size, [ 'full', 'thumbnail' ] ) ) {
-							continue;
-						}
-						$old_abspath = $this->get_image_abspath( $image, $named_size );
-						$new_abspath = $this->get_image_abspath( $new_image, $named_size );
-						if ( is_array( @stat( $old_abspath ) ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-							$new_dir = dirname( $new_abspath );
-							// Ensure the target directory exists.
-							if ( @stat( $new_dir ) === false ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-								wp_mkdir_p( $new_dir );
+					if ( $new_image_id ) {
+						// Copy the properties of the old image.
+						$new_image = $image_mapper->find( $new_image_id );
+						foreach ( get_object_vars( $image ) as $key => $value ) {
+							// phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
+							if ( in_array( $key, [ 'pid', 'galleryid', 'meta_data', 'filename', 'sortorder', 'extras_post_id' ] ) ) {
+								continue;
 							}
-							@copy( $old_abspath, $new_abspath ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+							$new_image->$key = $value;
 						}
-					}
+						$image_mapper->save( $new_image );
 
-					// Mark as done.
-					$retval[] = $new_image_id;
+						// Copy tags.
+						$tags = wp_get_object_terms( $image->pid, 'ngg_tag', 'fields=ids' );
+						$tags = array_map( 'intval', $tags );
+						wp_set_object_terms( $new_image_id, $tags, 'ngg_tag', true );
+
+						// Copy all of the generated versions (resized versions, watermarks, etc).
+						foreach ( $this->get_image_sizes( $image ) as $named_size ) {
+							// phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
+							if ( in_array( $named_size, [ 'full', 'thumbnail' ] ) ) {
+								continue;
+							}
+							$old_abspath = $this->get_image_abspath( $image, $named_size );
+							$new_abspath = $this->get_image_abspath( $new_image, $named_size );
+							if ( is_array( @stat( $old_abspath ) ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+								$new_dir = dirname( $new_abspath );
+								// Ensure the target directory exists.
+								if ( @stat( $new_dir ) === false ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+									wp_mkdir_p( $new_dir );
+								}
+								@copy( $old_abspath, $new_abspath ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+							}
+						}
+
+						// Mark as done. Keyed by the source id so a caller can tell which
+						// specific images copied without relying on position.
+						$retval[ $image->pid ] = $new_image_id;
+					}
+				} catch ( \Exception $e ) {
+					// One image failing to copy must not discard images already copied earlier
+					// in this same bulk operation, nor abort move_images() before it deletes the
+					// sources of the ones that did copy.
+					error_log( 'NextGEN Gallery: could not copy image #' . $image->pid . ' to gallery: ' . $e->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 				}
 			}
 		}
@@ -2413,8 +4062,14 @@ class Manager {
 		$retval = $this->copy_images( $images, $gallery );
 
 		if ( $images ) {
-			foreach ( $images as $image_id ) {
-				$this->delete_image( $image_id );
+			foreach ( $images as $image ) {
+				$pid = is_numeric( $image ) ? $image : $image->pid;
+
+				// A source that isn't a key here failed to copy - deleting it now would lose
+				// the photo with no copy anywhere. Only delete what actually made it across.
+				if ( isset( $retval[ $pid ] ) ) {
+					$this->delete_image( $image );
+				}
 			}
 		}
 
@@ -2456,20 +4111,31 @@ class Manager {
 		}
 
 		// Delete the gallery's own image files, each bounded to the gallery directory, rather than
-		// recursively removing the directory tree. This clears the gallery's images (including a
-		// "keep original location" import that lives under the uploads base) without touching
-		// unrelated media that may share the directory, so a tampered gallery path cannot wipe the
-		// media library.
+		// recursively removing the directory tree. This clears the gallery's images without
+		// touching unrelated media that may share the directory. The boundary is the one
+		// is_gallery_directory_deletable() defines, so a gallery pointed outside the dedicated
+		// NextGEN gallery folder - a tampered path, or a "keep original location" import under the
+		// uploads base - drops its records and leaves every file alone (#1085).
 		$gallery_id = is_numeric( $gallery )
 			? (int) $gallery
 			: ( is_object( $gallery ) && isset( $gallery->gid ) ? $gallery->gid : null );
+
+		// Resolved once, not per image per size. Every image in this loop belongs to this one
+		// gallery, so the boundary is identical for all of them - including the '' that refuses the
+		// lot - while get_deletion_boundary() reads and canonicalizes every gallery row on each
+		// call. Left inside the loop, a gallery of 500 images at 5 sizes on a site with 1,000
+		// galleries spent ~47s of PHP on 2,500 identical full-table scans and could exceed the time
+		// limit mid-delete, leaving some files gone, the rest in place and the records still there.
+		$gallery_boundary = $gallery_id ? $this->get_deletion_boundary( $abspath, $gallery_id ) : '';
+		$other_dirs       = $gallery_id ? $this->other_gallery_directories( $gallery_id ) : null;
 
 		if ( $gallery_id ) {
 			foreach ( $this->image_mapper->find_all_for_gallery( $gallery_id ) as $image ) {
 				foreach ( $this->get_image_sizes( $image ) as $named_size ) {
 					$image_abspath = $this->get_image_abspath( $image, $named_size );
 					if ( empty( $image_abspath )
-						|| ! $this->is_image_path_within_gallery( $image, $image_abspath )
+						|| ! $this->is_deletion_path_allowed( $gallery_boundary, $image_abspath )
+						|| $this->path_is_inside_another_gallery( $image_abspath, $gallery_id, $abspath, $other_dirs )
 						|| ! $this->is_removable_image_path( $image_abspath ) ) {
 						continue;
 					}
@@ -2483,9 +4149,48 @@ class Manager {
 		// Only recursively remove the directory tree itself when it is a dedicated NextGEN gallery
 		// folder (never a shared or "keep original location" import location), to clean up leftover
 		// empty sub-directories and backups.
-		if ( @file_exists( $abspath ) && $this->is_gallery_directory_deletable( $abspath ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( @file_exists( $abspath ) // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			&& $this->is_gallery_directory_deletable( $abspath )
+			&& ! $this->directory_belongs_to_another_gallery( $abspath, $gallery_id ) ) {
 			$this->delete_gallery_directory( $abspath );
 		}
+
+		// The gallery's relocated originals live outside that tree, so removing the gallery
+		// directory does not reach them. Left behind they would be masters of deleted images,
+		// kept indefinitely.
+		$this->delete_originals_directory( $gallery_id );
+	}
+
+	/**
+	 * Removes a gallery's directory of relocated originals.
+	 *
+	 * Only files carrying one of the allowed image extensions are unlinked, and only inside the
+	 * originals root, so a tampered gallery id cannot turn this into an arbitrary delete.
+	 *
+	 * @param int|null $gallery_id Gallery id.
+	 * @return void
+	 */
+	public function delete_originals_directory( $gallery_id ) {
+		if ( empty( $gallery_id ) ) {
+			return;
+		}
+
+		$dir = $this->get_originals_abspath( $gallery_id );
+
+		if ( empty( $dir ) || ! $this->is_path_within_originals_root( $dir ) || ! @is_dir( $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return;
+		}
+
+		foreach ( (array) glob( path_join( $dir, '*' ) ) as $file ) {
+			if ( ! @is_file( $file ) || ! $this->is_removable_image_path( $file ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				continue;
+			}
+			@unlink( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink, WordPress.PHP.NoSilencedErrors.Discouraged
+		}
+
+		// Only succeeds once the directory holds nothing else, which is what we want: anything we
+		// did not recognise is left in place rather than removed.
+		@rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir, WordPress.PHP.NoSilencedErrors.Discouraged
 	}
 
 	/**
@@ -2507,11 +4212,18 @@ class Manager {
 			$image_id = $image->{$image->id_field};
 
 			// The gallery directory that bounds every unlink for this image. When it cannot be
-			// resolved (e.g. the gallery row is gone), there is nothing to bound the file to: skip the
-			// unlinks but still let the record be removed, rather than leaving an orphaned image
-			// permanently undeletable.
-			$gallery_abspath   = $this->get_gallery_abspath( $image->galleryid );
-			$bounded_deletable = ! empty( $gallery_abspath );
+			// resolved (e.g. the gallery row is gone), or when it is not a directory NextGEN may
+			// delete files in, there is nothing to bound the file to: skip the unlinks but still let
+			// the record be removed, rather than leaving an orphaned image permanently undeletable.
+			$gallery_abspath   = $this->get_deletion_boundary( $this->get_gallery_abspath( $image->galleryid ), $image->galleryid );
+			$bounded_deletable = '' !== $gallery_abspath;
+			// Resolved once for every size of this image, not per size.
+			$other_dirs = $bounded_deletable ? $this->other_gallery_directories( $image->galleryid ) : null;
+
+			// The second accepted base, scoped to this image's gallery. The 'backup' size resolves
+			// here, and every size is validated before any is unlinked, so without this the first
+			// relocated original aborts the whole delete and the image becomes undeletable.
+			$originals_abspath = $this->get_originals_abspath( $image->galleryid );
 
 			// Delete only a particular image size.
 			if ( $size ) {
@@ -2521,7 +4233,8 @@ class Manager {
 				// not a deletion target: skip the unlink but still update the metadata. A path that
 				// resolves outside the gallery directory is refused.
 				if ( $bounded_deletable && ! empty( $abspath ) ) {
-					if ( ! $this->is_deletion_path_allowed( $gallery_abspath, $abspath ) ) {
+					if ( ! $this->is_deletion_path_allowed( $gallery_abspath, $abspath, $originals_abspath )
+						|| $this->path_is_inside_another_gallery( $abspath, $image->galleryid, $gallery_abspath, $other_dirs ) ) {
 						return false;
 					}
 					do_action( 'ngg_delete_image', $image_id, $size );
@@ -2546,7 +4259,8 @@ class Manager {
 						if ( empty( $image_abspath ) ) {
 							continue;
 						}
-						if ( ! $this->is_deletion_path_allowed( $gallery_abspath, $image_abspath ) ) {
+						if ( ! $this->is_deletion_path_allowed( $gallery_abspath, $image_abspath, $originals_abspath )
+							|| $this->path_is_inside_another_gallery( $image_abspath, $image->galleryid, $gallery_abspath, $other_dirs ) ) {
 							return false;
 						}
 						if ( ! $this->is_removable_image_path( $image_abspath ) ) {
@@ -2582,7 +4296,510 @@ class Manager {
 	 * @return bool
 	 */
 	protected function is_image_path_within_gallery( $image, $abspath ) {
-		return $this->is_deletion_path_allowed( $this->get_gallery_abspath( $image->galleryid ), $abspath );
+		return $this->is_deletion_path_allowed(
+			$this->get_deletion_boundary( $this->get_gallery_abspath( $image->galleryid ), $image->galleryid ),
+			$abspath,
+			$this->get_originals_abspath( $image->galleryid )
+		);
+	}
+
+	/**
+	 * The canonical directories of every gallery other than $gallery_id.
+	 *
+	 * Rows whose stored `path` does not resolve to a usable directory are skipped rather than
+	 * trusted. An empty `path` resolves to the WordPress root, which contains every gallery
+	 * directory on the install, so a single such row made every nesting test answer "claimed" and
+	 * silently stopped all file deletion. A shared base (the uploads base, wp-content, the storage
+	 * root, the document root) is skipped for the same reason.
+	 *
+	 * @param int|null $gallery_id Gallery to exclude; its own row is never a conflict.
+	 * @return string[]|null Canonical directories without trailing slashes, or null when the rows
+	 *                       could not be read (the caller must fail closed).
+	 */
+	protected function other_gallery_directories( $gallery_id = null ) {
+		global $wpdb;
+
+		if ( ! isset( $wpdb ) || ! $wpdb->ready ) {
+			return null;
+		}
+
+		$table = $this->gallery_mapper->get_table_name();
+
+		$wpdb->last_error = '';
+
+		// Table name resolved from the mapper, never from input; there is nothing else to prepare.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( "SELECT `gid`, `path` FROM `{$table}`" );
+
+		if ( '' !== (string) $wpdb->last_error ) {
+			return null;
+		}
+
+		if ( empty( $rows ) ) {
+			return [];
+		}
+
+		$dirs   = $this->get_deletion_dirs();
+		$shared = isset( $dirs['shared'] ) ? $dirs['shared'] : [];
+
+		// The gallery base too. A row whose path resolves to it contains every gallery on the
+		// install, so it would make every containment test answer "claimed": every new gallery
+		// would be refused as sitting inside it.
+		$gallery_base = rtrim( $this->canonicalize_path( $this->get_upload_abspath() ), '/' );
+		if ( '' !== $gallery_base ) {
+			$shared[] = $gallery_base;
+		}
+
+		$retval = [];
+
+		foreach ( $rows as $row ) {
+			if ( null !== $gallery_id && (int) $row->gid === (int) $gallery_id ) {
+				continue;
+			}
+
+			$stored = isset( $row->path ) ? (string) $row->path : '';
+
+			// A blank path is not a claim on anything; resolving it yields the WordPress root.
+			if ( '' === trim( $stored ) ) {
+				continue;
+			}
+
+			$other = $this->canonicalize_path(
+				$this->get_computed_gallery_abspath( (object) [ 'path' => $stored ] )
+			);
+
+			if ( '' === $other ) {
+				continue;
+			}
+
+			$other     = rtrim( $other, '/' );
+			$is_shared = false;
+
+			foreach ( $shared as $shared_dir ) {
+				if ( $other === rtrim( $shared_dir, '/' ) ) {
+					$is_shared = true;
+					break;
+				}
+			}
+
+			if ( $is_shared ) {
+				continue;
+			}
+
+			$retval[] = $other;
+		}
+
+		return $retval;
+	}
+
+	/**
+	 * Whether $base is this blog's own legacy ms-files uploads base, "blogs.dir/<current id>/files".
+	 *
+	 * Lexical, and keyed on the current blog id, so another subsite's "blogs.dir/<other>/files"
+	 * never qualifies - path_targets_another_site() refuses that one separately.
+	 *
+	 * @param string $base Canonical gallery base.
+	 * @param array  $dirs get_deletion_dirs().
+	 * @return bool
+	 */
+	protected function is_own_ms_files_uploads_base( $base, $dirs ) {
+		if ( ! function_exists( 'is_multisite' ) || ! is_multisite() ) {
+			return false;
+		}
+
+		$uploads = isset( $dirs['uploads'] ) ? rtrim( (string) $dirs['uploads'], '/' ) : '';
+
+		if ( '' === $uploads || rtrim( $base, '/' ) !== $uploads ) {
+			return false;
+		}
+
+		$blog_id = function_exists( 'get_current_blog_id' ) ? (int) get_current_blog_id() : 0;
+
+		return self::is_ms_files_base_for_blog( $uploads, $blog_id );
+	}
+
+	/**
+	 * The segment test behind is_own_ms_files_uploads_base(), with the blog id passed in, so it is
+	 * assertable from a single-site test run.
+	 *
+	 * @param string $path    Canonical path.
+	 * @param int    $blog_id Blog id the base must belong to.
+	 * @return bool
+	 */
+	public static function is_ms_files_base_for_blog( $path, $blog_id ) {
+		$segments = explode( '/', trim( wp_normalize_path( (string) $path ), '/' ) );
+		$count    = count( $segments );
+
+		return $count >= 3
+			&& 'files' === strtolower( $segments[ $count - 1 ] )
+			&& ctype_digit( $segments[ $count - 2 ] )
+			&& (int) $segments[ $count - 2 ] === (int) $blog_id
+			&& 'blogs.dir' === strtolower( $segments[ $count - 3 ] );
+	}
+
+	/**
+	 * Whether a path is one of the shared bases rather than a gallery's own directory.
+	 *
+	 * The gallery base, the uploads base, wp-content, the storage root and the document root are
+	 * all directories galleries live *under*, never a single gallery's folder, so a path that
+	 * resolves to one of them is not a claim on anything.
+	 *
+	 * @param string $abspath Absolute path.
+	 * @return bool
+	 */
+	public function is_shared_gallery_location( $abspath ) {
+		$path = rtrim( $this->canonicalize_path( $abspath ), '/' );
+
+		if ( '' === $path ) {
+			return true;
+		}
+
+		$dirs   = $this->get_deletion_dirs();
+		$shared = isset( $dirs['shared'] ) ? $dirs['shared'] : [];
+
+		foreach ( array_merge( $shared, [ $this->get_upload_abspath() ] ) as $shared_dir ) {
+			if ( '' === (string) $shared_dir ) {
+				continue;
+			}
+
+			if ( $path === rtrim( $this->canonicalize_path( $shared_dir ), '/' ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Public accessor for other_gallery_directories(), so the legacy C_Gallery_Storage twin can
+	 * resolve the row set once per operation the same way this class does.
+	 *
+	 * @param int|null $gallery_id Gallery to exclude.
+	 * @return string[]|null
+	 */
+	public function get_other_gallery_directories( $gallery_id = null ) {
+		return $this->other_gallery_directories( $gallery_id );
+	}
+
+	/**
+	 * Whether a file sits inside some other gallery's directory.
+	 *
+	 * The per-file half of the nesting rule that get_deletion_boundary() no longer applies to the
+	 * gallery directory as a whole. A parent gallery from a recursive keep-location import must
+	 * delete its own files, but not the ones living in a child gallery's sub-directory, so the test
+	 * moves from "is this gallery's directory nested" to "is this file in a nested child".
+	 *
+	 * A file is owned by the gallery with the *most specific* directory containing it, so the test
+	 * is comparative rather than absolute. A child gallery's files always sit inside its parent's
+	 * directory too, and an absolute "is this inside any other gallery" test therefore refused a
+	 * child the right to delete its own photos.
+	 *
+	 * $others lets a caller resolve the row set once for a whole operation. Reading it per file
+	 * would reintroduce the full-table scan per image per size that delete_gallery()'s boundary
+	 * hoist removed, and memoizing it in a static went stale instead: gallery rows roll back
+	 * between tests and change between requests, so a cached set invented claims for directories
+	 * whose galleries no longer existed, which refused legitimate saves and deletes.
+	 *
+	 * @param string        $abspath    Absolute file path about to be unlinked.
+	 * @param int|null      $gallery_id The gallery the deletion is for.
+	 * @param string|null   $own_dir    That gallery's own directory. Defaults to the one
+	 *                                  resolved for $gallery_id.
+	 * @param string[]|null $others     Pre-resolved other-gallery directories, or null to read
+	 *                                  them now.
+	 * @return bool
+	 */
+	public function path_is_inside_another_gallery( $abspath, $gallery_id = null, $own_dir = null, $others = null ) {
+		$target = $this->canonicalize_path( $abspath );
+
+		if ( '' === $target ) {
+			return true;
+		}
+
+		if ( null === $own_dir && null !== $gallery_id ) {
+			$own_dir = $this->get_gallery_abspath( $gallery_id );
+		}
+
+		$own = '' === (string) $own_dir ? '' : rtrim( $this->canonicalize_path( $own_dir ), '/' );
+
+		if ( null === $others ) {
+			$others = $this->other_gallery_directories( $gallery_id );
+		}
+
+		if ( null === $others ) {
+			return true;
+		}
+
+		foreach ( $others as $other ) {
+			if ( ! $this->path_contains( $other, $target ) ) {
+				continue;
+			}
+
+			// Another gallery contains the file. It only owns it when its directory is more
+			// specific than ours, which is what distinguishes "the file is in my child's folder"
+			// (refuse) from "my folder happens to sit inside my parent's" (allow).
+			if ( '' === $own || strlen( $other ) > strlen( $own ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether a path points inside a *different* site's uploads directory on multisite.
+	 *
+	 * WordPress gives each subsite `<uploads>/sites/<blog id>`, and the Gallery Path is a plain
+	 * relative path that Settings\GalleryPathValidation accepts as long as it stays under the
+	 * galleries root. A main-site administrator - or anyone holding the delegable NextGEN settings
+	 * capability - can therefore set it to `uploads/sites/3`, title a gallery `2026`, and have the
+	 * server derive `uploads/sites/3/2026`: a directory belonging to subsite 3, which every
+	 * containment test then accepts because it is measured against the *current* blog's uploads
+	 * base. Deleting that gallery removes another site's media.
+	 *
+	 * Lexical on purpose, so it answers for a relative setting value as well as a resolved path, and
+	 * so it cannot be defeated by a directory that does not exist yet. The current blog's own
+	 * `sites/<id>` segment is allowed, which keeps the main-site default (`uploads/sites/1/...` on
+	 * installs that use it) and single-site layouts such as WP VIP's `uploads/gallery` working.
+	 *
+	 * @param string $path Absolute or relative path.
+	 * @return bool
+	 */
+	public function path_targets_another_site( $path ) {
+		if ( ! function_exists( 'is_multisite' ) || ! is_multisite() ) {
+			return false;
+		}
+
+		// Only the part below wp-content is WordPress's layout. Above it is the host's, and real
+		// hosting paths carry the same segments - "/home/sites/12345/public_html/..." - which
+		// would otherwise make every gallery on the network read as another site's.
+		return self::path_targets_blog_other_than(
+			self::path_below_content_dir( $path, defined( 'WP_CONTENT_DIR' ) ? WP_CONTENT_DIR : '' ),
+			function_exists( 'get_current_blog_id' ) ? (int) get_current_blog_id() : 0
+		);
+	}
+
+	/**
+	 * The part of $path below the content directory, or $path unchanged when it is not inside it.
+	 *
+	 * Pure, so it is assertable from a single-site run.
+	 *
+	 * @param string $path        Absolute or relative path.
+	 * @param string $content_dir WP_CONTENT_DIR.
+	 * @return string
+	 */
+	public static function path_below_content_dir( $path, $content_dir ) {
+		$path    = wp_normalize_path( (string) $path );
+		$content = rtrim( wp_normalize_path( (string) $content_dir ), '/' );
+
+		if ( '' === $content ) {
+			return $path;
+		}
+
+		if ( $path === $content ) {
+			return '';
+		}
+
+		if ( 0 === strpos( $path, $content . '/' ) ) {
+			return substr( $path, strlen( $content ) );
+		}
+
+		return $path;
+	}
+
+	/**
+	 * The segment test behind path_targets_another_site(), with the blog id passed in.
+	 *
+	 * Split out so it is assertable from a single-site test run. The wrapper above returns early
+	 * when `is_multisite()` is false, which is every CI leg, so a suite that only calls the wrapper
+	 * asserts nothing about the rule itself: the guard could be deleted outright and stay green.
+	 *
+	 * @param string $path    Absolute or relative path.
+	 * @param int    $blog_id The blog whose own `sites/<id>` segment is permitted.
+	 * @return bool
+	 */
+	public static function path_targets_blog_other_than( $path, $blog_id ) {
+		$path = wp_normalize_path( (string) $path );
+
+		if ( '' === $path ) {
+			return false;
+		}
+
+		$blog_id  = (int) $blog_id;
+		$segments = explode( '/', trim( $path, '/' ) );
+
+		// Both per-site media layouts WordPress has shipped: "uploads/sites/<id>" (current) and
+		// "blogs.dir/<id>/files" (ms-files, still live on older networks - it is the layout the
+		// cross-subsite exploit in #714 / #750 actually used).
+		foreach ( $segments as $index => $segment ) {
+			$segment = strtolower( $segment );
+
+			if ( 'sites' !== $segment && 'blogs.dir' !== $segment ) {
+				continue;
+			}
+
+			// Below this blog's own "sites/<id>" (or "blogs.dir/<id>") everything is this site's,
+			// so a later segment named "sites" is a folder - a gallery titled "Sites" - not the
+			// shared container. Treating it as one stopped such a gallery deleting its files.
+			if ( isset( $segments[ $index + 1 ] )
+				&& ctype_digit( $segments[ $index + 1 ] )
+				&& (int) $segments[ $index + 1 ] === $blog_id ) {
+				return false;
+			}
+
+			// A trailing "sites" (or "blogs.dir") with nothing after it is the shared container
+			// every subsite lives in, e.g. a Gallery Path of "uploads/sites/". It names no id, so
+			// the id test below cannot see it, and a gallery titled "3" then has "uploads/sites/3"
+			// derived for it - strictly inside that base, and subsite 3's directory. Refused as a
+			// base in its own right; is_gallery_directory_deletable() also applies this test to the
+			// gallery directory, which catches the derived path from the other end.
+			if ( ! isset( $segments[ $index + 1 ] ) ) {
+				return true;
+			}
+
+			$next = $segments[ $index + 1 ];
+
+			if ( ctype_digit( $next ) && (int) $next !== $blog_id ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether a directory is claimed by a gallery other than the one being acted on - because it is
+	 * that gallery's directory, contains it, or sits inside it.
+	 *
+	 * Containment inside the NextGEN gallery base is not ownership. Two galleries may hold the same
+	 * `path`: the legacy Manage Gallery screen allows an in-base relocation, and a keep-location
+	 * folder import sets the path server-side to any directory under the import root. Gallery
+	 * deletion authorizes on the attacker's *own* row only (nggAdmin::can_manage_this_gallery() on
+	 * `$gallery->author`), so without this test a user who may manage only their own galleries can
+	 * point one at another author's gallery folder and have their own delete remove the victim's
+	 * originals, thumbnails and backups.
+	 *
+	 * Fails closed: an unresolvable target, or a read that errored, answers true.
+	 *
+	 * $include_nested controls whether a parent/child relationship counts. The deletion side always
+	 * passes true: removing a directory recursively takes its children with it, and a child means
+	 * the target holds another gallery's images. The writer side passes false for a path outside the
+	 * dedicated gallery base, because a "keep original location" recursive import legitimately
+	 * creates exactly that shape - import_gallery_from_fs() saves each sub-folder's gallery first,
+	 * then the parent whose path contains them - and refusing it there failed the import after the
+	 * sub-galleries had already been created.
+	 *
+	 * @param string      $abspath        Directory about to be deleted.
+	 * @param int|null    $gallery_id     The gallery the deletion is for; its own row is not a conflict.
+	 * @param bool|string $include_nested true: a directory that contains, or sits inside, another
+	 *                                    gallery's directory counts as claimed. false: only the
+	 *                                    same directory does. 'inside': the same directory, or one
+	 *                                    strictly inside another gallery's - but not one that merely
+	 *                                    contains another gallery, which is what a recursive
+	 *                                    keep-location import's parent legitimately does.
+	 * @return bool
+	 */
+	public function directory_belongs_to_another_gallery( $abspath, $gallery_id = null, $include_nested = true ) {
+		$target = $this->canonicalize_path( $abspath );
+
+		if ( '' === $target ) {
+			return true;
+		}
+
+		$target = rtrim( $target, '/' );
+
+		$others = $this->other_gallery_directories( $gallery_id );
+
+		if ( null === $others ) {
+			// The row set could not be read; fail closed.
+			return true;
+		}
+
+		foreach ( $others as $other ) {
+			// The same directory is always a conflict. Nesting is only one when the caller asks for
+			// it - see $include_nested.
+			if ( $other === $target ) {
+				return true;
+			}
+
+			if ( 'inside' === $include_nested ) {
+				if ( $this->path_contains( $other, $target ) ) {
+					return true;
+				}
+
+				continue;
+			}
+
+			if ( $include_nested
+				&& ( $this->path_contains( $other, $target ) || $this->path_contains( $target, $other ) ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * The directory a per-image deletion may be bounded to, or '' when there is none.
+	 *
+	 * This is the server's answer to "where may this gallery's files be deleted from", and it is
+	 * deliberately *not* "wherever the gallery row says the gallery lives". The `path` column is
+	 * writable through the legacy Manage Gallery screen, so deriving the boundary from it alone
+	 * made the containment test in is_deletion_path_allowed() true by construction: point a gallery
+	 * at "wp-content/uploads/2026/10", scan the folder into it, then delete the rows, and every
+	 * image file in that month's media-library folder is unlinked one row at a time - reaching,
+	 * by composing per-image deletes, exactly the outcome is_gallery_directory_deletable() refuses
+	 * for the recursive route (#1085).
+	 *
+	 * Both routes therefore now measure against the same ruler. A gallery outside the dedicated
+	 * NextGEN gallery folder - one imported with "keep original location", or created under an
+	 * earlier Gallery Path - keeps its image rows deletable, but its files are left on disk: that
+	 * folder is shared with whatever else put files there, and NextGEN has no claim on them.
+	 *
+	 * @param string|null $gallery_abspath Gallery directory as resolved for the image's gallery.
+	 * @param int|null    $gallery_id      The gallery being acted on, so its own row is not read as
+	 *                                     a conflicting claim on its own directory.
+	 * @return string The directory to bound unlinks to, or '' when files must not be deleted.
+	 */
+	public function get_deletion_boundary( $gallery_abspath, $gallery_id = null ) {
+		if ( empty( $gallery_abspath ) || ! is_string( $gallery_abspath ) ) {
+			return '';
+		}
+
+		if ( ! $this->is_gallery_directory_deletable( $gallery_abspath ) ) {
+			$this->log_path_refusal(
+				sprintf(
+					'NextGEN Gallery: refusing to delete image files in "%s" - a gallery directory outside the dedicated NextGEN gallery folder bounds nothing, so the image records are removed and the files are left in place',
+					$gallery_abspath
+				),
+				self::REFUSAL_DELETE_BOUNDARY
+			);
+
+			return '';
+		}
+
+		// Inside the base is not the same as owned. See directory_belongs_to_another_gallery().
+		//
+		// Only an *exact* claim bounds nothing here. Counting nesting at this level made parent and
+		// child rows of a recursive keep-location import veto each other - on multisite the import
+		// root is the gallery base, so both sit in-base - and every delete on such an install
+		// returned a '' boundary, kept the files on disk and still reported success. The nested
+		// case is handled where it belongs instead: the recursive directory removal in
+		// delete_gallery() still refuses nesting in both directions, and a per-file target that
+		// lands inside a nested child gallery's directory is refused by
+		// is_deletion_path_allowed() via path_is_inside_another_gallery().
+		if ( $this->directory_belongs_to_another_gallery( $gallery_abspath, $gallery_id, false ) ) {
+			$this->log_path_refusal(
+				sprintf(
+					'NextGEN Gallery: refusing to delete image files in "%s" - another gallery claims that directory, so the image records are removed and the files are left in place',
+					$gallery_abspath
+				),
+				self::REFUSAL_DELETE_BOUNDARY
+			);
+
+			return '';
+		}
+
+		return $gallery_abspath;
 	}
 
 	/**
@@ -2602,7 +4819,7 @@ class Manager {
 	 * @param string $abspath         File that is about to be deleted.
 	 * @return bool
 	 */
-	public function is_deletion_path_allowed( $gallery_abspath, $abspath ) {
+	public function is_deletion_path_allowed( $gallery_abspath, $abspath, $originals_abspath = null ) {
 		if ( empty( $abspath ) || ! is_string( $abspath ) || empty( $gallery_abspath ) ) {
 			return false;
 		}
@@ -2619,21 +4836,51 @@ class Manager {
 			return false;
 		}
 
-		// The target must resolve inside the gallery directory.
+		// The target must resolve inside the gallery directory, or - for an image's relocated
+		// original - inside THAT gallery's own originals directory. Without the second case every
+		// image would become undeletable: "backup" is one of the sizes get_image_sizes() reports
+		// (backup_image() stores a width under meta_data['backup']), delete_image() validates
+		// every size before unlinking any, and a single out-of-bounds size aborts the whole
+		// delete.
+		//
+		// Scoped to one gallery deliberately. Accepting the originals root as a whole would make
+		// this the only term in the predicate that does not name the gallery it was asked about,
+		// so is_deletion_path_allowed( <gallery A>, <originals>/<gallery B>/x.jpg_backup ) would
+		// pass - and this function is the gate two arbitrary-file-deletion reports (#886, #1085)
+		// converged on, so it should not be the place where a bound stops being per-gallery.
 		$target = $this->canonicalize_path( $abspath );
 
-		return '' !== $target && $this->path_contains( $gallery, $target );
+		if ( '' === $target ) {
+			return false;
+		}
+
+		if ( $this->path_contains( $gallery, $target ) ) {
+			return true;
+		}
+
+		if ( null === $originals_abspath ) {
+			return false;
+		}
+
+		$originals = $this->canonicalize_path( $originals_abspath );
+
+		return '' !== $originals
+			&& $this->is_path_within_originals_root( $originals )
+			&& $this->path_contains( $originals, $target );
 	}
 
 	/**
-	 * Whether a gallery directory is safe to recursively delete.
+	 * Whether a gallery directory is one NextGEN may delete files in - the single test both
+	 * deletion routes measure against, the recursive directory removal and the per-image unlinks
+	 * reached through get_deletion_boundary().
 	 *
-	 * A gallery's filesystem path is writable through XML-RPC/REST, so it could be pointed at a
-	 * shared directory. Only a directory strictly inside the dedicated NextGEN gallery base may be
-	 * recursively removed. Anything in the wider uploads tree (e.g. "wp-content/uploads/2026") is
-	 * refused, so a tampered path cannot trigger a recursive delete of the media library. A gallery
-	 * kept at its original import location under the uploads base is not removed here (its shared
-	 * folder may hold unrelated media); its image files are deleted per image instead.
+	 * A gallery's filesystem path is writable through the legacy Manage Gallery screen, so it could
+	 * be pointed at a shared directory. Only a directory strictly inside the dedicated NextGEN
+	 * gallery base qualifies. Anything in the wider uploads tree (e.g. "wp-content/uploads/2026")
+	 * is refused, so a tampered path can trigger neither a recursive delete of the media library
+	 * nor the same outcome composed out of per-image deletes (#1085). A gallery kept at its
+	 * original import location under the uploads base is therefore left on disk entirely - its
+	 * shared folder may hold unrelated media - while its image records stay deletable.
 	 *
 	 * @param string $abspath Absolute path to the gallery directory that would be deleted.
 	 * @return bool
@@ -2648,6 +4895,98 @@ class Manager {
 
 		if ( '' === $dir || '' === $base ) {
 			return false;
+		}
+
+		// The base the containment is measured against must itself be a dedicated gallery folder.
+		// On an install whose Gallery Path has been pointed at a shared directory - the uploads
+		// base, wp-content, the storage root, the document root - every media-library folder is
+		// "strictly inside the NextGEN gallery base", and the refusal this method documents would
+		// hold only on paper. Fails closed: on such an install no directory is recursively removed
+		// and no image file is unlinked, rather than the whole media tree being fair game.
+		$dirs = $this->get_deletion_dirs();
+
+		// On a legacy ms-files network the subsite's own uploads base, "blogs.dir/<id>/files", is
+		// also the Gallery Path that layout ships with (#714). Refusing it as a shared base, which
+		// it is on every other layout, stopped every gallery on such a subsite from deleting a
+		// single file, where the merge base deleted them. It is exempt from the two uploads-base
+		// refusals below only for this blog's own id, and the date folders WordPress keeps directly
+		// under it stay protected by the numeric first-segment test that follows.
+		$own_ms_files_base = $this->is_own_ms_files_uploads_base( $base, $dirs );
+
+		foreach ( $dirs['shared'] as $shared_dir ) {
+			if ( rtrim( $base, '/' ) === rtrim( $shared_dir, '/' ) ) {
+				if ( $own_ms_files_base && rtrim( $shared_dir, '/' ) === rtrim( $dirs['uploads'], '/' ) ) {
+					continue;
+				}
+
+				return false;
+			}
+		}
+
+		if ( $own_ms_files_base ) {
+			$below = trim( substr( rtrim( $dir, '/' ), strlen( rtrim( $base, '/' ) ) ), '/' );
+			$first = '' === $below ? '' : explode( '/', $below )[0];
+
+			// The base itself, or a directory whose first segment is numeric, is WordPress's media
+			// (the "2026" in "files/2026/10"), never a gallery.
+			if ( '' === $first || ctype_digit( $first ) ) {
+				return false;
+			}
+		}
+
+		// Exact match above is not enough on its own, because one level of nesting walks past it.
+		// WordPress keeps its own media in numeric date directories under the uploads base
+		// ("2026", "2026/10"), and the Gallery Path may be set to one of them:
+		// Settings\GalleryPathValidation only requires a relative path under the galleries root, so
+		// "uploads/2026" is accepted, a gallery slugged "10" then has its path *server-set* to
+		// "uploads/2026/10", and every containment test here passes - reproducing #1085 one level
+		// below the shared base, with no tampered `path` column and no relocation needed.
+		//
+		// A dedicated gallery folder is never a bare number, so a base whose remainder below the
+		// uploads base is entirely numeric is refused. This stays deliberately narrower than
+		// "refuse anything inside the uploads base": WP VIP installs may only write under uploads
+		// and set the Gallery Path to "wp-content/uploads/gallery" (#153), which a subtree test
+		// would break and this one accepts.
+		// A base inside another subsite's uploads tree is refused outright - the numeric-remainder
+		// test below cannot see it, because it measures against *this* blog's uploads base.
+		//
+		// $dir is tested too, not just $base. Testing the base alone left the shared container
+		// open: a Gallery Path of "uploads/sites/" names no id, so it passed, and a gallery titled
+		// "3" then had "uploads/sites/3" derived for it - inside that base, and another site's
+		// directory, recursively removed on delete.
+		if ( $this->path_targets_another_site( $base ) || $this->path_targets_another_site( $dir ) ) {
+			return false;
+		}
+
+		// A base that *contains* the uploads base is refused. The shared-base test above is exact
+		// match, and the numeric-remainder test below only runs when uploads contains the base, so
+		// a base one level above a relocated media library (UPLOADS / upload_path pointing at
+		// "wp-content/files/uploads", Gallery Path "wp-content/files/") slipped past both: an
+		// in-base relocation to "uploads/2026/10" was then accepted and the media library was
+		// deletable. The dedicated layouts never contain uploads - "wp-content/gallery",
+		// "uploads/sites/<id>/nggallery" and the WP VIP "uploads/gallery" are all inside it or
+		// beside it - so they stay deletable.
+		if ( '' !== $dirs['uploads'] && ! $own_ms_files_base && $this->path_contains( $base, $dirs['uploads'] ) ) {
+			return false;
+		}
+
+		if ( '' !== $dirs['uploads'] && $this->path_contains( $dirs['uploads'], $base ) ) {
+			$below = trim( substr( rtrim( $base, '/' ), strlen( rtrim( $dirs['uploads'], '/' ) ) ), '/' );
+
+			if ( '' !== $below ) {
+				$all_numeric = true;
+
+				foreach ( explode( '/', $below ) as $segment ) {
+					if ( ! ctype_digit( $segment ) ) {
+						$all_numeric = false;
+						break;
+					}
+				}
+
+				if ( $all_numeric ) {
+					return false;
+				}
+			}
 		}
 
 		// Must be strictly inside the NextGEN gallery base, never the base itself.
@@ -2690,7 +5029,7 @@ class Manager {
 	 * every per-size deletion check. Every entry is canonicalized so a symlinked media tree (NFS,
 	 * bind mount, symlinked wp-content) resolves the same way a gallery path does.
 	 *
-	 * @return array{anchors: string[], protected: string[], protected_trees: string[]}
+	 * @return array{anchors: string[], protected: string[], protected_trees: string[], shared: string[], uploads: string}
 	 */
 	private function get_deletion_dirs() {
 		$blog = function_exists( 'get_current_blog_id' ) ? get_current_blog_id() : 0;
@@ -2739,13 +5078,32 @@ class Manager {
 
 		$anchors = array_values( array_filter( [ $root, $ngg_base, $uploads ], $drop_empty ) );
 
+		$content_root = $resolve( $fs->get_document_root( 'content' ) );
+		$doc_root     = $resolve( $fs->get_document_root() );
+
 		$protected = array_values(
 			array_filter(
 				[
 					$root,
-					$resolve( $fs->get_document_root( 'content' ) ),
-					$resolve( $fs->get_document_root() ),
+					$content_root,
+					$doc_root,
 					$ngg_base,
+					$uploads,
+				],
+				$drop_empty
+			)
+		);
+
+		// The shared bases galleries legitimately live *under*. Same membership as $protected minus
+		// the NextGEN gallery base, because is_gallery_directory_deletable() has to ask whether its
+		// own base has been pointed at one of these - a question $protected cannot answer, since the
+		// NextGEN base is a member of it by construction.
+		$shared = array_values(
+			array_filter(
+				[
+					$root,
+					$content_root,
+					$doc_root,
 					$uploads,
 				],
 				$drop_empty
@@ -2767,6 +5125,12 @@ class Manager {
 					$resolve( $fs->join_paths( $abspath, 'wp-admin' ) ),
 					$resolve( $fs->join_paths( $abspath, 'wp-includes' ) ),
 					$resolve( get_theme_root() ),
+					// The originals tree is a shared, cross-gallery location that sits inside the
+					// uploads anchor, so without this a gallery whose path pointed at it would
+					// pass is_within_gallery_locations() and then serve as a containment base for
+					// is_deletion_path_allowed() - the gate #886 and #1085 converged on. Listed
+					// here so that holds whatever gallerypath is set to.
+					$resolve( $this->get_originals_base() ),
 				],
 				$drop_empty
 			)
@@ -2776,6 +5140,8 @@ class Manager {
 			'anchors'         => $anchors,
 			'protected'       => $protected,
 			'protected_trees' => $protected_trees,
+			'shared'          => $shared,
+			'uploads'         => $uploads,
 		];
 
 		// Two degenerate conditions, in both directions - an empty anchor list fails closed and
@@ -3011,6 +5377,13 @@ class Manager {
 				$abspath = $thumbnail->fileName;
 
 				$thumbnail->destruct();
+
+				// The staleness test above stat()ed this path and the rebuild has just written
+				// over it. Whether that invalidated the stat cache depends on how the image
+				// library lands the file - unlink() and rename() clear it, a plain write does
+				// not - and the validators below must describe the bytes now on disk, not the
+				// ones they replaced. Today's path happens to clear it; this does not rely on it.
+				clearstatcache( true, $abspath );
 			}
 		}
 
@@ -3031,6 +5404,30 @@ class Manager {
 
 			// output image and headers.
 			header( 'Content-type: image/' . $format );
+
+			// Validators, so a proxy or browser holding a copy of a since-rebuilt derivative can
+			// find out rather than keep showing it (#905). No Cache-Control: whatever the install
+			// already does with freshness stays its own decision.
+			$mtime = @filemtime( $abspath ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			if ( $mtime ) {
+				// Built from the file's name and stat, never its absolute path: this route is
+				// public, and everything but the document root is already known to the caller,
+				// so hashing the full path would make the install path brute-forceable offline.
+				$etag          = '"' . md5( basename( $abspath ) . '|' . $mtime . '|' . (int) @filesize( $abspath ) ) . '"'; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				$last_modified = gmdate( 'D, d M Y H:i:s', $mtime ) . ' GMT';
+				header( 'Last-Modified: ' . $last_modified );
+				header( 'ETag: ' . $etag );
+				// Without this, Last-Modified alone hands shared caches a heuristic freshness
+				// lifetime they did not have before, so a proxy could hold a derivative for
+				// longer than it used to - the opposite of the point. Cacheable, but checked.
+				header( 'Cache-Control: public, max-age=0, must-revalidate' );
+
+				if ( $this->client_has_current_image( $etag, $mtime ) ) {
+					status_header( 304 );
+					return true;
+				}
+			}
+
 			readfile( $abspath ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile
 
 			return true;
@@ -3063,6 +5460,12 @@ class Manager {
 						// Backup images are not altered at all; we must re-correct the EXIF/Orientation tag.
 						$this->correct_exif_rotation( $image, true );
 
+						// Dropped rather than re-cloned below: the loop only reaches sizes still in
+						// meta_data, so a dynamic size on disk without one would keep the pre-recovery
+						// picture (#905). They rebuild on their next request. The one caller that
+						// asks for the orphan sweep - recovery is where such a file comes from.
+						$this->delete_dynamic_image_sizes( $image );
+
 						// Re-create non-fullsize image sizes.
 						foreach ( $this->get_image_sizes( $image ) as $named_size ) {
 							// phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
@@ -3078,7 +5481,8 @@ class Manager {
 							$thumbnail = $this->generate_image_clone(
 								$full_abspath,
 								$this->get_image_abspath( $image, $named_size ),
-								$this->get_image_size_params( $image, $named_size )
+								$this->get_image_size_params( $image, $named_size ),
+								$image
 							);
 							if ( $thumbnail ) {
 								$thumbnail->destruct();
@@ -3106,11 +5510,26 @@ class Manager {
 	public function copy_to_media_library( $image ) {
 		$retval = false;
 
-		// Get the image.
-		if ( is_int( $image ) ) {
-			$imageId = $image;
-			$mapper  = ImageMapper::get_instance();
-			$image   = $mapper->find( $imageId );
+		// Resolve the image unless an entity was handed over already. A non-scalar is refused
+		// rather than cast: casting an object to int warns and evaluates to 1, which would answer
+		// the authorization question below about a row the caller did not name.
+		if ( ! $image instanceof Image ) {
+			$image = is_scalar( $image )
+				? ImageMapper::get_instance()->find( (int) $image )
+				: null;
+		}
+
+		if ( ! $image ) {
+			return $retval;
+		}
+
+		// This is the sink: it copies the gallery file into wp-content/uploads and inserts an
+		// attachment row, which republishes it at a public URL. The check lives here rather than
+		// only in set_post_thumbnail() because the deprecated POPE shim C_Gallery_Storage exposes
+		// this method directly to third-party code, so gating only the caller left a way around
+		// it.
+		if ( ! self::current_user_can_attach_image( $image ) ) {
+			return $retval;
 		}
 
 		if ( $image ) {
@@ -3170,49 +5589,65 @@ class Manager {
 	 * @var int|stdClass $imageId
 	 */
 	public function delete_from_media_library( $imageId ) {
-		// Get the image.
-		if ( ! is_int( $imageId ) ) {
-			$image   = $imageId;
-			$imageId = $image->pid;
+		$postId = $this->is_in_media_library( $imageId );
+		if ( ! $postId ) {
+			return;
 		}
 
-		$postId = $this->is_in_media_library( $imageId );
-		if ( $postId ) {
-			wp_delete_post( $postId );
+		// One import is shared by every post that picked the image, so it only goes when no post
+		// still has it as its featured image. A failed query reads the same as "nobody", so the
+		// error is checked too rather than deleting on it.
+		global $wpdb;
+		$wpdb->last_error = '';
+		$still_used       = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- WP_Query would miss post types excluded from search.
+			$wpdb->prepare(
+				"SELECT post_id FROM $wpdb->postmeta WHERE meta_key = '_thumbnail_id' AND meta_value = %d LIMIT 1",
+				$postId
+			)
+		);
+
+		if ( $still_used || $wpdb->last_error ) {
+			return;
 		}
+
+		wp_delete_post( $postId );
 	}
 
 	/**
 	 * Determines if the given NGG image id has been uploaded to the media library
 	 *
-	 * @param integer $imageId
+	 * @param integer|object $imageId NextGEN image id, or an image object carrying one.
 	 * @return false|int attachment_id
 	 */
 	public function is_in_media_library( $imageId ) {
-		$retval = false;
-
-		// Get the image.
 		if ( is_object( $imageId ) ) {
-			$image   = $imageId;
-			$imageId = $image->pid;
+			$imageId = $imageId->pid;
 		}
 
-		// Try to find an attachment for the given image_id.
-		if ( $imageId ) {
-			$query = new \WP_Query(
-				[
-					'post_type'      => 'attachment',
-					'meta_key'       => '_ngg_image_id',
-					'meta_value_num' => $imageId,
-				]
-			);
+		$imageId = is_scalar( $imageId ) ? (int) $imageId : 0;
 
-			foreach ( $query->get_posts() as $post ) {
-				$retval = $post->ID;
-			}
+		if ( ! $imageId ) {
+			return false;
 		}
 
-		return $retval;
+		// Never matched before (#1127): imports are 'inherit', which WP_Query only matches when
+		// post_status asks for it, and 'meta_value_num' is an orderby value, not a query var.
+		// Oldest first, so sites that already collected duplicates resolve to one attachment.
+		$ids = get_posts(
+			[
+				'post_type'      => 'attachment',
+				'post_status'    => 'inherit',
+				'meta_key'       => '_ngg_image_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- The import marker is only queryable as meta.
+				'meta_value'     => $imageId, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- As above.
+				'fields'         => 'ids',
+				'posts_per_page' => 1,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'no_found_rows'  => true,
+			]
+		);
+
+		return $ids ? (int) $ids[0] : false;
 	}
 
 	/**
@@ -3416,7 +5851,15 @@ class Manager {
 	 */
 	public function is_animated_webp( $filename ) {
 		$retval = false;
-		$handle = fopen( $filename, 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		// A missing or unreadable file (e.g. replaced mid-upload by a WebP conversion plugin) is not
+		// an animated WebP; fopen() would only warn here, and fseek()/fread() on false fatal on PHP 8.
+		if ( ! is_string( $filename ) || '' === $filename || ! @is_readable( $filename ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return false;
+		}
+		$handle = @fopen( $filename, 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( ! $handle ) {
+			return false;
+		}
 		fseek( $handle, 12 );
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
 		if ( fread( $handle, 4 ) === 'VP8X' ) {
@@ -3453,6 +5896,13 @@ class Manager {
 				throw new \E_InsufficientWriteAccessException( false, esc_html( $gallery_abspath ), false );
 			}
 
+			// Deny rule for this folder. The #1107 relocation only visits galleries a site already
+			// had, so without this a gallery created afterwards would carry no rule - and the rule
+			// is what covers an original that reappears in the folder later (a downgrade and
+			// re-upgrade, a files-only restore). Result ignored: defence in depth must not fail an
+			// upload.
+			$this->protect_directory( $gallery_abspath );
+
 			// Sanitize the filename for storing in the DB.
 			$filename = $this->sanitize_filename_for_db( $filename );
 
@@ -3483,7 +5933,11 @@ class Manager {
 			$new_image_abspath = path_join( $gallery_abspath, $filename );
 
 			// Are the src and dst the same? If so, we don't have to copy or move files.
-			if ( $image_abspath != $new_image_abspath ) {
+			// Recorded for the rollback below: a "keep files in place" import points the gallery
+			// directory at the customer's own folder, so src and dst already match here and this
+			// call never copies anything in - the full-size file on disk is the customer's own.
+			$copied_full_size = ( $image_abspath != $new_image_abspath );
+			if ( $copied_full_size ) {
 				// If we're not to override, ensure that the filename is unique.
 				if ( ! $override && @file_exists( $new_image_abspath ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 					$new_image_abspath = $this->get_unique_abspath( $new_image_abspath );
@@ -3515,6 +5969,40 @@ class Manager {
 					$image = $image_mapper->find( $image );
 				}
 			}
+
+			// A re-publish sends a filename with no id. Where ngg_pictures carries the UNIQUE
+			// index unique_gallery_filename (galleryid, filename) the insert is then refused by
+			// the database ("Duplicate entry '<gid>-<file>'"), which is what made a Lightroom
+			// re-publish fail the whole job - so adopt the row it would collide with and update
+			// it instead.
+			//
+			// Gated on $override, which is what "replace this file" means: only a caller that
+			// asked to override should update an existing row rather than insert. Callers that
+			// pass false (Scan Folder, the pro Dropbox/Video importers) keep their old
+			// behaviour, which matters because the index is not present everywhere - #941 defers
+			// the migration on already-populated tables, and such a table can legitimately hold
+			// several rows with the same (galleryid, filename).
+			//
+			// Ordered by pid so the adopted row is deterministic on those tables; find_first()
+			// has no ORDER BY and would return whichever row MySQL surfaced first.
+			if ( ! $image && $override ) {
+				$gallery_id_for_lookup = is_numeric( $dst_gallery ) ? (int) $dst_gallery : (int) $dst_gallery->gid;
+				$existing              = $image_mapper->select()
+					->where_and(
+						[
+							[ 'filename = %s', $filename ],
+							[ 'galleryid = %d', $gallery_id_for_lookup ],
+						]
+					)
+					->order_by( 'pid', 'ASC' )
+					->limit( 1, 0 )
+					->run_query();
+
+				if ( ! empty( $existing[0] ) ) {
+					$image = $image_mapper->convert_to_model( $existing[0] );
+				}
+			}
+
 			$is_new = ! $image;
 			if ( $is_new ) {
 				$image = $image_mapper->create();
@@ -3547,6 +6035,22 @@ class Manager {
 					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped, WordPress.Security.EscapeOutput.ExceptionNotEscaped
 					throw new \E_UploadException( $exception );
 				}
+
+				// A falsy save with no validation errors is still a refused write, not a no-op:
+				// save_entity() resolves the 0-affected-rows case itself and returns the pid.
+				// It used to fall through to find( false ) below, which returned null and left
+				// backup_image() and the size generation dereferencing it - the request died on
+				// `Attempt to read property "pid" on null` and the job reported
+				// ERR_JOB_NOT_ADDED with nothing naming the real cause.
+				throw new \E_UploadException(
+					esc_html(
+						sprintf(
+							/* translators: %s: image filename */
+							__( 'Could not save image %s.', 'nggallery' ),
+							$filename
+						)
+					)
+				);
 			}           // Important: do not remove this line. The image mapper's save() routine imports metadata
 			// meaning we must re-acquire a new $image object after saving it above; if we do not our
 			// existing $image object will lose any metadata retrieved during said save() method.
@@ -3555,21 +6059,138 @@ class Manager {
 			$image_mapper->use_cache = true;
 			$settings                = Settings::get_instance();
 
-			// Backup the image.
-			if ( $settings->get( 'imgBackup', false ) ) {
-				$this->backup_image( $image, true );
+			// Only backup is treated as fatal: it's a plain file copy, whose failure means
+			// disk-full or permissions. Rotation, resize and thumbnail all construct a
+			// LegacyThumbnail and share one memory-limit cliff (#711/#994), and resize runs
+			// first, so making any of them fatal would reject the whole image for a derivative
+			// that didn't render - which is the #711 shape: a valid, very large photo whose
+			// full size imported fine and only its thumbnail failed.
+			//
+			// This is about what stays on disk, not what the caller is told. The row and file
+			// are kept; reporting is the caller's business, and callers do surface it - e.g.
+			// ImageREST::upload_image() sets $retval['error'] for a missing thumbnail, which
+			// becomes an HTTP 500 there. What it does not do is undo the import, and neither
+			// does this.
+			$post_save_failure = null;
+
+			// Whether a _backup file was already sitting there before this call ran. A "keep
+			// files in place" folder import points the gallery directory at the customer's own
+			// folder, which can already hold photo.jpg_backup from an earlier resize - the
+			// import loop branches on exactly that name - and with imgBackup off nothing in this
+			// request would ever touch it. The rollback must not delete a file this call didn't
+			// create, so it needs to know the difference before backup_image() can blur it.
+			$backup_abspath     = $this->get_backup_abspath( $image );
+			$backup_preexisting = $backup_abspath && @file_exists( $backup_abspath ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+			try {
+				// Backup the image, when this import is about to change it or replaces an image (#1042).
+				// Before the rotation and resize, so the original is the file as uploaded.
+				if ( $settings->get( 'imgBackup', false ) && $this->import_needs_backup( $image, $is_new ) && ! $this->backup_image( $image, true ) ) {
+					$post_save_failure = __( 'Could not back up the original image.', 'nggallery' );
+				}
+
+				// Most browsers do not honor EXIF's Orientation header: rotate the image to prevent display issues.
+				if ( null === $post_save_failure && ! $this->correct_exif_rotation( $image, true ) ) {
+					error_log( 'NextGEN Gallery: could not correct EXIF rotation for image #' . $image_id ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				}
+
+				// Create resized version of image.
+				if ( null === $post_save_failure && $settings->get( 'imgAutoResize', false ) && ! $this->generate_resized_image( $image, true ) ) {
+					error_log( 'NextGEN Gallery: could not resize image #' . $image_id ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				}
+
+				// Replacing an image rewrites full in place; its dynamic sizes are keyed on the
+				// size parameters, not the content, so nothing else invalidates them (#905).
+				// Before the thumbnail, so 2x copies cloned from the new file survive.
+				if ( null === $post_save_failure && ! $is_new ) {
+					$this->delete_dynamic_image_sizes( $image );
+				}
+
+				// Generate a thumbnail for the image.
+				if ( null === $post_save_failure && ! $this->generate_thumbnail( $image ) ) {
+					error_log( 'NextGEN Gallery: could not generate a thumbnail for image #' . $image_id ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				}
+			} catch ( \Throwable $e ) {
+				// \Throwable: a PHP Error (TypeError, ValueError) here must roll back the row this
+				// call created, as an exception does, instead of escaping and leaving it behind.
+				// Resolved through Sanitization::exception_message() rather than getMessage():
+				// E_EntityNotFoundException is an empty class thrown bare, so its message is ''
+				// and the exception below would read "Could not finish importing x:" with no
+				// reason after the colon.
+				$post_save_failure = Sanitization::exception_message( $e, __( 'The image could not be imported.', 'nggallery' ) );
+				error_log( 'NextGEN Gallery: import post-processing failed for image #' . $image_id . ': ' . $post_save_failure ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 			}
 
-			// Most browsers do not honor EXIF's Orientation header: rotate the image to prevent display issues.
-			$this->correct_exif_rotation( $image, true );
+			if ( null !== $post_save_failure ) {
+				// A pre-existing row - a Lightroom re-publish, or a "keep files in place" import
+				// that adopted a row via $override - holds data (other sizes, captions, a source
+				// file this call never copied) that this failure didn't create and has no business
+				// erasing. Only a row this call created itself is rolled back.
+				if ( $is_new ) {
+					$rollback_ok = true;
 
-			// Create resized version of image.
-			if ( $settings->get( 'imgAutoResize', false ) ) {
-				$this->generate_resized_image( $image, true );
+					// Deliberately not gated on backup_image() having returned true: a failed
+					// copy() can still leave a truncated destination behind (ENOSPC is exactly
+					// that), and that failure is itself the usual reason we are here. It *is*
+					// gated on the file not having pre-existed this call, which is the ownership
+					// question - the same one $copied_full_size answers for the full size.
+					if ( ! $backup_preexisting && $backup_abspath && @file_exists( $backup_abspath ) && $this->is_removable_image_path( $backup_abspath ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+						@unlink( $backup_abspath ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink, WordPress.PHP.NoSilencedErrors.Discouraged
+						$rollback_ok = ! @file_exists( $backup_abspath ) && $rollback_ok; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+					}
+
+					// Keyed on the meta generate_image_size() persists for this row, rather than
+					// on a local flag: the flag could only be set on the no-failure branch, so it
+					// was always false by the time this ran and the thumbnail a throw left behind
+					// was never cleaned up. The meta is also the pid-safe discriminator - without
+					// it, resolving this size falls back to a filesystem probe keyed on (gallery,
+					// filename) and can return a *different*, live row's thumbnail.
+					if ( ! empty( $image->meta_data['thumbnail']['filename'] ) ) {
+						$thumbnail_abspath = $this->get_image_abspath( $image, 'thumbnail', true );
+						$rollback_ok       = $this->delete_image( $image, 'thumbnail' ) && $rollback_ok;
+						$rollback_ok       = ( ! $thumbnail_abspath || ! @file_exists( $thumbnail_abspath ) ) && $rollback_ok; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+					}
+
+					// The full-size file is only this call's to remove when this call is the one
+					// that copied it in - see $copied_full_size above. A "keep files in place"
+					// folder import points the gallery directory at the customer's own folder and
+					// never copies, so unlinking the full size here would delete their own photo.
+					if ( $copied_full_size ) {
+						$full_abspath = $this->get_image_abspath( $image, 'full', true );
+						$rollback_ok  = $this->delete_image( $image, 'full' ) && $rollback_ok;
+						$rollback_ok  = ( ! $full_abspath || ! @file_exists( $full_abspath ) ) && $rollback_ok; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+					}
+
+					if ( ! $rollback_ok ) {
+						// A file survived one of the unlinks above (delete_image() doesn't check
+						// unlink()'s own return, so its true/false can't be trusted alone) or the
+						// gallery directory falls outside the bounds it will act within at all - a
+						// supported configuration. Leaving the row in place keeps the orphan visible
+						// in Manage Gallery for a manual look, rather than destroying the only
+						// record that it exists while its files remain on disk.
+						error_log( 'NextGEN Gallery: could not fully clean up files for image #' . $image_id . ' after a failed import - leaving the record in place so the orphan stays visible.' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+					} elseif ( $image_mapper->destroy( $image ) ) {
+						// Fired only after the row is actually gone (delete_image() fires it
+						// per-size above) so third-party listeners still get the "this image is
+						// gone" signal the no-size call used to send. Firing it before destroy()
+						// meant a failed destroy told listeners the image was deleted while the
+						// row survived.
+						do_action( 'ngg_delete_image', $image_id, false );
+					} else {
+						error_log( 'NextGEN Gallery: removed the files for image #' . $image_id . ' after a failed import but could not remove its record - it may need manual cleanup.' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+					}
+				}
+				throw new \E_UploadException(
+					esc_html(
+						sprintf(
+							/* translators: 1: image filename, 2: reason the import could not be completed */
+							__( 'Could not finish importing %1$s: %2$s', 'nggallery' ),
+							$filename,
+							$post_save_failure
+						)
+					)
+				);
 			}
-
-			// Generate a thumbnail for the image.
-			$this->generate_thumbnail( $image );
 
 			// Set gallery preview image if missing.
 			GalleryMapper::get_instance()->set_preview_image( $dst_gallery, $image_id, true );
@@ -3577,7 +6198,24 @@ class Manager {
 			// Automatically watermark the main image if requested.
 			if ( $settings->get( 'watermark_automatically_at_upload', 0 ) ) {
 				$image_abspath = $this->get_image_abspath( $image, 'full' );
-				$this->generate_image_clone( $image_abspath, $image_abspath, [ 'watermark' => true ] );
+				// watermark_required: if the watermark cannot be loaded, keep the upload as it
+				// is (not re-encoded without one) and tell the admins (log + admin notice), instead
+				// of failing silently (#1104).
+				if ( ! $this->generate_image_clone(
+					$image_abspath,
+					$image_abspath,
+					[
+						'watermark'          => true,
+						'watermark_required' => true,
+					],
+					$image
+				) ) {
+					error_log( sprintf( 'NextGEN Gallery: image #%d was uploaded without its automatic watermark - the watermark image or font in the watermark settings could not be loaded.', (int) $image_id ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+					\Imagely\NGG\Admin\Notifications\WatermarkUploadFailed::record();
+				} else {
+					// Sizes generated above (HiDPI 2x copies) were cloned before the watermark (#1236).
+					$this->delete_dynamic_image_sizes( $image );
+				}
 			}
 
 			// Ensure the Pope framework is loaded before this action fires. Third-party plugins
@@ -3639,11 +6277,34 @@ class Manager {
 
 			$thumbnail = null;
 
-			if ( $size == 'full' && $settings->get( 'imgBackup' ) == 1 ) {
-				$backup_path = $this->get_backup_abspath( $image );
+			// A full size already within its bounds keeps its pixels (see below), so it needs no
+			// original either - the import no longer keeps one for such an image (#1042) - unless
+			// the metadata sync below is about to reset its EXIF Orientation.
+			$keep_full = 'full' === $size && ! $this->is_resize_needed( $filename, $params );
 
-				if ( ! @file_exists( $backup_path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-					@copy( $filename, $backup_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			if ( $size == 'full' && ( ! $keep_full || $this->has_orientation_to_reset( $filename ) ) && $settings->get( 'imgBackup' ) == 1 ) {
+				$backup_path = $this->resolve_backup_abspath( $image );
+
+				if ( empty( $backup_path ) || ! @file_exists( $backup_path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+					// Through backup_image(), which writes to the originals root, never beside the
+					// served image (#1107), and stores meta_data['backup']: Pro's cart and print lab
+					// read the original's dimensions from it, and without them would print the
+					// regenerated (e.g. watermarked) file.
+					if ( ! $this->backup_image( $image, true ) ) {
+						// Not fatal - generation continues, as it did before the relocation - but
+						// the user asked for originals to be kept and this one will not be, and
+						// the 'full' size below is written over the file it would have preserved.
+						// The old target was a sibling in a directory that had just accepted the
+						// upload, so it effectively could not fail; the new one depends on the
+						// uploads directory being writable, so it can.
+						$this->log_path_refusal(
+							sprintf(
+								'NextGEN Gallery: could not keep an original for image #%s before regenerating its full size; the pre-resize master is not retained.',
+								is_object( $image ) && isset( $image->pid ) ? $image->pid : '?'
+							),
+							self::REFUSAL_ORIGINALS_DIR
+						);
+					}
 				}
 			}
 
@@ -3701,7 +6362,7 @@ class Manager {
 			} elseif ( ! $this->is_safe_generated_image_path( $existing_image_abpath, $filename ) ) {
 				$refusal_reason = sprintf( 'the destination "%s" is not a safe image target', $existing_image_abpath );
 			} elseif ( Security::has_php_executable_extension( $existing_image_abpath ) ) {
-				$refusal_reason = sprintf( 'the stored file name "%s" carries a PHP script extension; rename it in the gallery folder to restore its thumbnails', wp_basename( $existing_image_abpath ) );
+				$refusal_reason = sprintf( self::REFUSAL_PHP_EXTENSION_NOTICE, wp_basename( $existing_image_abpath ) );
 			}
 
 			if ( null !== $refusal_reason ) {
@@ -3747,11 +6408,22 @@ class Manager {
 			}
 
 			$clone_path = $existing_image_abpath;
-			$thumbnail  = $this->generate_image_clone( $filename, $clone_path, $params );
+
+			// A full size already within its bounds is kept rather than re-encoded. It is acted on
+			// here, after the destination gates, so the skip shares their refusals and the save/error
+			// contract below. Callers then get true instead of a thumbnail object.
+			if ( $keep_full ) {
+				$this->sync_unresized_image_metadata( $filename, $image );
+				$thumbnail = true;
+			} else {
+				$thumbnail = $this->generate_image_clone( $filename, $clone_path, $params, $image );
+			}
 
 			// We successfully generated the thumbnail.
-			if ( $thumbnail != null ) {
-				$clone_path = $thumbnail->fileName;
+			if ( $thumbnail ) {
+				if ( is_object( $thumbnail ) ) {
+					$clone_path = $thumbnail->fileName;
+				}
 
 				// The clone may carry a different extension than the path requested above (the
 				// "type" size parameter), so re-check the file actually written. This is a belt
@@ -3771,7 +6443,9 @@ class Manager {
 						),
 						self::REFUSAL_GENERATED_CLONE
 					);
-					$thumbnail->destruct();
+					if ( is_object( $thumbnail ) ) {
+						$thumbnail->destruct();
+					}
 					return false;
 				}
 
@@ -3892,14 +6566,129 @@ class Manager {
 	 */
 	// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- false positive, no user input here
 	public function get_backup_abspath( $image ) {
-		$retval = null;
+		return $this->resolve_backup_abspath( $image );
+	}
 
-		$image_path = $this->get_image_abspath( $image );
-		if ( $image_path ) {
-			$retval = $image_path . '_backup';
+	/**
+	 * Replaces an imported image's backup with the attachment's untouched original.
+	 *
+	 * WordPress downscales uploads above big_image_size_threshold and serves the
+	 * derivative as the attached file. Importing that derivative keeps thumbnail
+	 * generation cheap, but it must not be what the gallery keeps as its original,
+	 * because the backup is what digital downloads are rendered from.
+	 *
+	 * Copying on disk rather than importing the original directly matters: a large
+	 * original costs its full raster in memory once an image editor opens it, which
+	 * is enough to exhaust a modest memory limit.
+	 *
+	 * Mutates the image's backup metadata; the caller is expected to save it.
+	 *
+	 * @param Image $image         The freshly imported image.
+	 * @param int   $attachment_id The attachment it was imported from.
+	 * @return bool Whether the backup was replaced.
+	 */
+	public function store_attachment_original_as_backup( $image, $attachment_id ) {
+		// The caller is expected to save the entity, so it must hand over the entity
+		// itself rather than an id -- otherwise the metadata written here is dropped.
+		if ( ! is_object( $image ) || ! Settings::get_instance()->get( 'imgBackup', false ) ) {
+			return false;
 		}
 
-		return $retval;
+		$original = Filesystem::get_attachment_original_abspath( $attachment_id );
+		$attached = get_attached_file( $attachment_id );
+
+		// Nothing to promote when the upload was never downscaled.
+		if ( empty( $original ) || $original === $attached || ! @file_exists( $original ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return false;
+		}
+
+		$backup_abspath = $this->get_backup_write_abspath( $image );
+
+		if ( empty( $backup_abspath ) || ! @copy( $original, $backup_abspath ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return false;
+		}
+
+		$this->discard_legacy_backup( $image );
+
+		$dimensions = @getimagesize( $backup_abspath ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+		if ( ! $dimensions ) {
+			return false;
+		}
+
+		if ( empty( $image->meta_data ) || ! is_array( $image->meta_data ) ) {
+			$image->meta_data = [];
+		}
+
+		$image->meta_data['backup'] = [
+			'filename'  => basename( $backup_abspath ),
+			'width'     => $dimensions[0],
+			'height'    => $dimensions[1],
+			'generated' => microtime(),
+		];
+
+		return true;
+	}
+
+	/**
+	 * Copies a media-library attachment's own metadata onto the image imported from it.
+	 *
+	 * By this point upload_image() has imported the file's IPTC title into alttext and its IPTC
+	 * caption into description, as a direct upload does. The attachment fields override those only where
+	 * they hold something of their own: alt/title from the Alt text, else the Title unless it is
+	 * just the filename media_handle_upload() falls back to; description from the Description,
+	 * else the Caption. The browser uploader puts the IPTC caption into the Caption, so mapping the
+	 * Caption to alt/title (as both import handlers did, #155) made it a copy of the description.
+	 *
+	 * Mutates the image; the caller is expected to save it.
+	 *
+	 * @param Image|object $image      The freshly imported image.
+	 * @param \WP_Post     $attachment The attachment it was imported from.
+	 * @return Image|object The same image.
+	 */
+	public function apply_attachment_metadata( $image, $attachment ) {
+		if ( ! is_object( $image ) || ! ( $attachment instanceof \WP_Post ) ) {
+			return $image;
+		}
+
+		$alt   = trim( (string) get_post_meta( $attachment->ID, '_wp_attachment_image_alt', true ) );
+		$title = trim( (string) $attachment->post_title );
+		if ( '' !== $alt ) {
+			$image->alttext = $alt;
+		} elseif ( '' !== $title && ! self::is_attachment_filename_title( $title, $attachment->ID ) ) {
+			$image->alttext = $title;
+		}
+
+		if ( '' !== trim( (string) $attachment->post_content ) ) {
+			$image->description = $attachment->post_content;
+		} elseif ( '' !== trim( (string) $attachment->post_excerpt ) ) {
+			$image->description = $attachment->post_excerpt;
+		}
+
+		return $image;
+	}
+
+	/**
+	 * Whether an attachment's Title is only the filename WordPress gave it when the file had no
+	 * title of its own. The stored file may differ from the uploaded name WordPress took the Title
+	 * from: sanitize_file_name() replaces spaces, a duplicate gets a -1 suffix, a downscaled upload
+	 * may only have its -scaled derivative left.
+	 *
+	 * @param string $title         The attachment Title.
+	 * @param int    $attachment_id The attachment.
+	 * @return bool
+	 */
+	private static function is_attachment_filename_title( $title, $attachment_id ) {
+		$abspath = Filesystem::get_attachment_original_abspath( $attachment_id );
+		if ( ! $abspath ) {
+			return false;
+		}
+
+		$filename = pathinfo( I18N::mb_basename( $abspath ), PATHINFO_FILENAME );
+		$stripped = preg_replace( '/(?:-\d+)?(?:-scaled)?$/', '', $filename );
+		$title    = sanitize_title( $title );
+
+		return sanitize_title( $filename ) === $title || sanitize_title( $stripped ) === $title;
 	}
 
 	public function get_backup_dimensions( $image ) {
@@ -3939,6 +6728,33 @@ class Manager {
 	 */
 	public function get_image_url( $image, $size = 'full' ) {
 		return apply_filters( 'ngg_get_image_url', $this->resolve_image_url( $image, $size ), $image, $size );
+	}
+
+	/**
+	 * Gets the url of a particular-sized image, generating a missing dynamic size first.
+	 *
+	 * For a dynamic size that is not on disk yet, get_image_url() returns a /nextgen-image/ router
+	 * URL, which renders only when the web server hands that path to WordPress. Servers that serve
+	 * image extensions from a static location (nginx `try_files $uri =404`) answer it with a 404.
+	 * Generating the size first makes get_image_url() return the static file URL instead, the way
+	 * it does with NGG_DISABLE_DYNAMIC_IMG_URLS set. If generation fails, the router URL is kept.
+	 *
+	 * Use it where one image must render whatever the server config, e.g. the legacy thumbnail
+	 * editor's preview (nextgen-gallery-pro#137); listings should keep generating lazily.
+	 *
+	 * @param int|object $image
+	 * @param string     $size
+	 * @return string|null
+	 */
+	public function get_generated_image_url( $image, $size ) {
+		if ( \Imagely\NGG\DynamicThumbnails\Manager::get_instance()->is_size_dynamic( $size ) ) {
+			$abspath = $this->get_image_abspath( $image, $size );
+			if ( ! $abspath || ! @file_exists( $abspath ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				$this->generate_image_size( $image, $size );
+			}
+		}
+
+		return $this->get_image_url( $image, $size );
 	}
 
 	/**
@@ -4069,29 +6885,39 @@ class Manager {
 	 * @return bool
 	 */
 	private function imagick_supports_jpeg() {
-		static $supports_jpeg = null;
+		return $this->imagick_supports_format( 'JPEG' );
+	}
 
-		if ( $supports_jpeg !== null ) {
-			return $supports_jpeg;
+	/**
+	 * Check if ImageMagick supports an image format, e.g. 'JPEG' or 'WEBP'.
+	 *
+	 * @param string $format Imagick format name.
+	 * @return bool
+	 */
+	private function imagick_supports_format( $format ) {
+		static $supported = [];
+
+		$format = strtoupper( (string) $format );
+
+		if ( isset( $supported[ $format ] ) ) {
+			return $supported[ $format ];
 		}
 
-		$supports_jpeg = false;
+		$supported[ $format ] = false;
 
 		if ( extension_loaded( 'imagick' ) && class_exists( 'Imagick' ) ) {
 			try {
-				$imagick       = new \Imagick();
-				$formats       = $imagick->queryFormats( 'JPEG' );
-				$supports_jpeg = ! empty( $formats );
+				$imagick              = new \Imagick();
+				$supported[ $format ] = ! empty( $imagick->queryFormats( $format ) );
 				$imagick->clear();
 				$imagick->destroy();
 			} catch ( \Exception $e ) {
-				// ImageMagick error, assume no JPEG support
-				error_log( 'NextGEN Gallery: ImageMagick JPEG support check failed: ' . $e->getMessage() );
-				$supports_jpeg = false;
+				// ImageMagick error, assume the format is unsupported
+				error_log( 'NextGEN Gallery: ImageMagick ' . $format . ' support check failed: ' . $e->getMessage() );
 			}
 		}
 
-		return (bool) $supports_jpeg;
+		return $supported[ $format ];
 	}
 
 	/**
@@ -4149,6 +6975,36 @@ class Manager {
 				$subImport = $this->import_gallery_from_fs( $dir, $gallery_id, $create_new_gallerypath, $gallery_title, $filenames );
 				if ( $subImport ) {
 					$retval['image_ids'] = array_merge( $retval['image_ids'], $subImport['image_ids'] );
+
+					// Carried up with the ids, or a file skipped inside a subdirectory would be
+					// reported by the recursive call and then dropped by its parent.
+					if ( ! empty( $subImport['skipped_files'] ) ) {
+						$retval['skipped_files'] = array_merge(
+							isset( $retval['skipped_files'] ) ? $retval['skipped_files'] : [],
+							$subImport['skipped_files']
+						);
+					}
+					if ( ! empty( $subImport['skipped_reasons'] ) ) {
+						$retval['skipped_reasons'] = array_merge(
+							isset( $retval['skipped_reasons'] ) ? $retval['skipped_reasons'] : [],
+							$subImport['skipped_reasons']
+						);
+					}
+
+					// Each subdirectory makes its own gallery, so a caller that has to undo a
+					// failed import needs the whole set, not just the one this call returns.
+					if ( ! empty( $subImport['created_gallery_ids'] ) ) {
+						$retval['created_gallery_ids'] = array_merge(
+							isset( $retval['created_gallery_ids'] ) ? $retval['created_gallery_ids'] : [],
+							$subImport['created_gallery_ids']
+						);
+					}
+					if ( ! empty( $subImport['created_gallery_dir_ids'] ) ) {
+						$retval['created_gallery_dir_ids'] = array_merge(
+							isset( $retval['created_gallery_dir_ids'] ) ? $retval['created_gallery_dir_ids'] : [],
+							$subImport['created_gallery_dir_ids']
+						);
+					}
 				}
 			}
 		}
@@ -4167,9 +7023,18 @@ class Manager {
 				$gallery->path = str_ireplace( $gallery_root, '', $abspath );
 			}
 
-			// Save the gallery.
+			// save_entity() only makes the directory when it is absent, firing this action;
+			// an existing one (FTP'd, or left by a renamed gallery) is silently adopted, and
+			// the rollback may only sweep a directory this request actually created.
+			$dirs_made_before = did_action( 'ngg_created_new_gallery' );
+
 			if ( $gallery->save() ) {
-				$gallery_id = $gallery->id();
+				$gallery_id                      = $gallery->id();
+				$retval['created_gallery_ids'][] = $gallery_id;
+
+				if ( did_action( 'ngg_created_new_gallery' ) > $dirs_made_before ) {
+					$retval['created_gallery_dir_ids'][] = $gallery_id;
+				}
 			}
 		}
 
@@ -4198,9 +7063,28 @@ class Manager {
 		foreach ( $files_to_import as $file_abspath ) {
 			$basename = preg_replace( '#_backup$#', '', pathinfo( $file_abspath, PATHINFO_BASENAME ) );
 			if ( $this->is_image_file( $file_abspath ) ) {
-				$image_id = $this->import_image_file( $gallery_id, $file_abspath, $basename, false, false, false );
-				if ( $image_id ) {
-					$retval['image_ids'][] = $image_id;
+				try {
+					$image_id = $this->import_image_file( $gallery_id, $file_abspath, $basename, false, false, false );
+					if ( $image_id ) {
+						$retval['image_ids'][] = $image_id;
+					}
+				} catch ( \Exception $e ) {
+					// One file failing (disk-full, unreadable image, etc.) must not discard the
+					// files already imported earlier in this same folder/ZIP batch. Reported
+					// through the same skipped-entries channel the ZIP extension allow-list uses,
+					// so upload_zip()'s existing warning/skipped_files reporting picks it up.
+					$reason = Sanitization::exception_message( $e, __( 'The image could not be imported.', 'nggallery' ) );
+					error_log( 'NextGEN Gallery: skipped ' . $file_abspath . ' during folder import: ' . $reason ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+					$this->collect_skipped_zip_entry( I18N::mb_basename( $file_abspath ) );
+
+					// Also returned directly, not only recorded on the singleton: a caller that
+					// doesn't know to ask get_skipped_zip_entries() (the legacy Import a Folder
+					// adapter does not) would otherwise report a failed file as a plain success,
+					// because the exception that used to reach it is now handled here.
+					$skipped_basename = I18N::mb_basename( $file_abspath );
+
+					$retval['skipped_files'][]                      = $skipped_basename;
+					$retval['skipped_reasons'][ $skipped_basename ] = $reason;
 				}
 			}
 		}
@@ -4290,6 +7174,64 @@ class Manager {
 	}
 
 	/**
+	 * Whether the current user may publish a NextGEN image into the media library.
+	 *
+	 * Copying a gallery image into wp-content/uploads and giving it an attachment row makes it
+	 * reachable at a public URL, so the caller has to be authorized for the gallery the image came
+	 * from. Ownership is not authorization on its own, which is why this goes through
+	 * Security::can_manage_owned() rather than comparing the author directly - that helper tests
+	 * the live capability first, so a delegated manager whose capability was revoked stops
+	 * passing for galleries they once authored.
+	 *
+	 * Uses can_manage_owned()'s default required capability, matching every other gallery gate in
+	 * the tree. It deliberately does *not* require 'NextGEN Attach Interface' here: that is the
+	 * capability gating the attach *surfaces*, and each of them checks it at its own entry point
+	 * (BlockManager, XMLRPC\Controller, nggPostThumbnail). Requiring it in the sink as well made
+	 * this the only gate in the tree whose required capability disagreed with its route, which is
+	 * the divergence can_manage_owned() was introduced to remove, and refused a delegated manager
+	 * holding 'NextGEN Manage gallery' for a gallery they authored themselves.
+	 *
+	 * A gallery that no longer exists leaves no author to compare against, so it is passed as
+	 * author 0, which only the cross-author capability can satisfy.
+	 *
+	 * @param Image $image Resolved image entity.
+	 * @return bool
+	 */
+	protected static function current_user_can_attach_image( $image ) {
+		if ( ! $image instanceof Image ) {
+			return false;
+		}
+
+		$gallery = GalleryMapper::get_instance()->find( (int) $image->galleryid );
+
+		$allowed = Security::can_manage_owned( $gallery ? $gallery->author : 0 );
+
+		if ( ! $allowed ) {
+			// Callers only see false, which is byte-identical to "no such image" and "copy
+			// failed", so without this line a refusal is indistinguishable from a broken file and
+			// leaves support nothing to grep. Deliberately not throttled: these are authenticated,
+			// low-frequency operations, and one line per hour would hide the 2nd..Nth refusal.
+			//
+			// Note this also fires with no current user at all - WP-CLI, cron, a programmatic add -
+			// because can_manage_owned() resolves the capability through wp_get_current_user().
+			// Third-party code calling the deprecated C_Gallery_Storage shim from such a context
+			// now gets false where it used to get an attachment id, and this is the only notice it
+			// will get.
+			self::get_instance()->log_path_refusal(
+				sprintf(
+					'NextGEN Gallery: refused to publish image #%1$d from gallery #%2$d into the media library - user #%3$d lacks the gallery-management capability or does not own it.',
+					(int) $image->pid,
+					$gallery ? (int) $gallery->{$gallery->id_field} : 0,
+					(int) \get_current_user_id()
+				),
+				self::REFUSAL_ATTACH_IMAGE
+			);
+		}
+
+		return $allowed;
+	}
+
+	/**
 	 * Sets a NGG image as a post thumbnail for the given post
 	 *
 	 * @param int   $postId
@@ -4306,14 +7248,34 @@ class Manager {
 			$postId = isset( $post->ID ) ? $post->ID : $post->post_id;
 		}
 
-		// Get the image.
-		if ( is_int( $image ) ) {
-			$imageId = $image;
-			$mapper  = ImageMapper::get_instance();
-			$image   = $mapper->find( $imageId );
+		// Resolve the image through the mapper unless an entity was handed over already.
+		//
+		// Was `is_int( $image )`, which only caught a literal integer. The block-editor hook
+		// reads this id out of a JSON body, so it arrives as a numeric *string* - and nothing
+		// stopped a body from sending an object instead, whose attacker-chosen `pid` then flowed
+		// straight into the copy below.
+		//
+		// An id is the only other thing accepted. A non-scalar is refused outright rather than
+		// cast: casting an object to int emits a conversion warning and evaluates to 1, so the
+		// request would be answered about image 1 - refused today only because that row rarely
+		// exists, which is not a check.
+		if ( ! $image instanceof Image ) {
+			$image = is_scalar( $image )
+				? ImageMapper::get_instance()->find( (int) $image )
+				: null;
 		}
 
-		if ( $image && $postId ) {
+		if ( ! $image ) {
+			return $retval;
+		}
+
+		// Refused early so the caller gets false before any lookup work. The real guarantee is in
+		// copy_to_media_library(), which is the sink that actually publishes the file.
+		if ( ! self::current_user_can_attach_image( $image ) ) {
+			return $retval;
+		}
+
+		if ( $postId ) {
 			$attachment_id = $this->is_in_media_library( $image->pid );
 
 			if ( $attachment_id === false ) {
@@ -4439,6 +7401,12 @@ class Manager {
 			return false;
 		}
 
+		// Both handlers refuse first, with a message; this holds the network's "Allow ZIP
+		// uploads" option for any other caller, such as upload_image() with a ZIP in $_FILES.
+		if ( ! \Imagely\NGG\REST\DataMappers\ImageREST::can_upload_zips() ) {
+			return false;
+		}
+
 		// Skip nonce check for REST API calls (they have their own authentication via permission callbacks)
 		// For traditional form posts, verify the nonce
 		if ( ! $skip_nonce_check ) {
@@ -4556,14 +7524,15 @@ class Manager {
 
 			if ( ! is_array( $retval ) || empty( $retval['image_ids'] ) ) {
 				// Nothing was imported at all: this is an outright rejection, so it is reported the
-				// same way import_image_file() reports a single refused upload.
+				// same way import_image_file() reports a single refused upload. The list is no
+				// longer only extension refusals - a processing failure (disk-full, unreadable
+				// image) lands here too now - so the message no longer names a specific cause.
 				throw new \E_UploadException(
 					esc_html(
 						sprintf(
-							/* translators: 1: comma-separated list of rejected file names, 2: comma-separated list of accepted image formats. */
-							__( 'No images were imported. These files are not an accepted image format: %1$s. Acceptable formats: %2$s.', 'nggallery' ),
-							$skipped_label,
-							ngg_get_allowed_formats_label()
+							/* translators: %s: comma-separated list of file names that could not be imported. */
+							__( 'No images were imported. These files could not be imported: %s.', 'nggallery' ),
+							$skipped_label
 						)
 					)
 				);
@@ -4576,10 +7545,9 @@ class Manager {
 			// into markup, and the names come from the uploaded archive.
 			$retval['warning'] = esc_html(
 				sprintf(
-					/* translators: 1: comma-separated list of rejected file names, 2: comma-separated list of accepted image formats. */
-					__( 'These files were skipped because they are not an accepted image format: %1$s. Acceptable formats: %2$s.', 'nggallery' ),
-					$skipped_label,
-					ngg_get_allowed_formats_label()
+					/* translators: %s: comma-separated list of file names that could not be imported. */
+					__( 'These files were skipped and could not be imported: %s.', 'nggallery' ),
+					$skipped_label
 				)
 			);
 		}

@@ -6,9 +6,6 @@
  **/
 
 define( 'NGG_ADD_GALLERY_SLUG', 'ngg_addgallery' );
-if ( ! defined( 'NGG_UPLOAD_LIMIT' ) ) {
-	define( 'NGG_UPLOAD_LIMIT', 6 );
-}
 if ( ! defined( 'NGG_UPLOAD_TIMEOUT' ) ) {
 	define( 'NGG_UPLOAD_TIMEOUT', 40 );
 }

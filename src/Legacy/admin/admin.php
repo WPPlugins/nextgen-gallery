@@ -121,7 +121,8 @@ class nggAdminPanel {
 		add_submenu_page( $name, __( 'Manage Tags', 'nggallery' ), __( 'Manage Tags', 'nggallery' ), 'NextGEN Manage tags', 'nggallery-tags', [ $this, 'show_menu' ] );
 
 		// Set page title for hidden pages to avoid strip_tags() deprecation warning.
-		add_action( 'admin_head', [ $this, 'set_legacy_page_titles' ] );
+		// admin_init runs before admin-header.php reads $title; admin_head is too late.
+		add_action( 'admin_init', [ $this, 'set_legacy_page_titles' ] );
 
 		// register the column fields.
 		$this->register_columns();
@@ -131,7 +132,7 @@ class nggAdminPanel {
 	public function add_network_admin_menu() {
 
   // phpcs:ignore WordPress.WP.Capabilities.Unknown
-		add_menu_page( _n( 'Gallery', 'Galleries', 1, 'nggallery' ), _n( 'Gallery', 'Galleries', 1, 'nggallery' ), 'nggallery-wpmu', NGGFOLDER, [ &$this, 'show_network_settings' ], path_join( NGGALLERY_URLPATH, 'admin/images/imagely_icon.png' ) );
+		add_menu_page( __( 'NextGEN Gallery', 'nggallery' ), __( 'NextGEN Gallery', 'nggallery' ), 'nggallery-wpmu', NGGFOLDER, [ &$this, 'show_network_settings' ], path_join( NGGALLERY_URLPATH, 'admin/images/imagely_icon.png' ) );
   // phpcs:ignore WordPress.WP.Capabilities.Unknown
 		add_submenu_page( NGGFOLDER, __( 'Network settings', 'nggallery' ), __( 'Network settings', 'nggallery' ), 'nggallery-wpmu', NGGFOLDER, [ &$this, 'show_network_settings' ] );
 	}
@@ -155,7 +156,7 @@ class nggAdminPanel {
 		$wp_admin_bar->add_menu(
 			[
 				'id'    => 'ngg-menu',
-				'title' => __( 'Gallery', 'nggallery' ),
+				'title' => __( 'NextGEN Gallery', 'nggallery' ),
 				'href'  => admin_url( 'admin.php?page=' . NGGFOLDER ),
 			]
 		);

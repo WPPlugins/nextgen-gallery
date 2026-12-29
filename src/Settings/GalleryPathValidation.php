@@ -16,6 +16,8 @@ use WP_Error;
 class GalleryPathValidation {
 
 	/**
+	 * Validates that a gallerypath is a safe relative path under the galleries root.
+	 *
 	 * @param mixed $gallerypath Raw value (typically string from form or JSON).
 	 * @return true|\WP_Error True if the path is a safe relative path under the galleries root.
 	 */
@@ -31,6 +33,18 @@ class GalleryPathValidation {
 			return new WP_Error(
 				'invalid_gallerypath',
 				__( 'Gallery path must be a non-empty relative path.', 'nggallery' )
+			);
+		}
+
+		// SECURITY: refuse stream-wrapper syntax ("://") before path_join()/
+		// path_is_absolute() touch the value. A "phar://" path would make the
+		// filesystem call open the named archive, which unserialises its metadata
+		// object (object injection). A gallery path is always a plain path relative
+		// to the galleries root, so a wrapper is never valid here.
+		if ( false !== strpos( str_replace( '\\', '/', $trimmed ), '://' ) ) {
+			return new WP_Error(
+				'invalid_gallerypath',
+				__( 'Gallery path may not contain stream-wrapper syntax.', 'nggallery' )
 			);
 		}
 
@@ -64,6 +78,18 @@ class GalleryPathValidation {
 					__( 'Gallery path must be located under %s', 'nggallery' ),
 					$root_normalized
 				)
+			);
+		}
+
+		// On multisite, "under the galleries root" still admits another subsite's uploads tree:
+		// a main-site administrator could set `uploads/sites/3` here, and a gallery titled `2026`
+		// then has `uploads/sites/3/2026` derived for it server-side, so deleting that gallery
+		// removes subsite 3's media. Refused at the writer as well as on the deletion side, which
+		// is where DataStorage\Manager::path_targets_another_site() is also consulted.
+		if ( \Imagely\NGG\DataStorage\Manager::get_instance()->path_targets_another_site( $gallery_abspath ) ) {
+			return new WP_Error(
+				'invalid_gallerypath',
+				__( 'Gallery path may not point inside another site\'s uploads directory.', 'nggallery' )
 			);
 		}
 

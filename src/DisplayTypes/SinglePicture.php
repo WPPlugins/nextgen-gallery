@@ -119,9 +119,13 @@ class SinglePicture extends ParentController {
 
 			// the wrapper is a lazy-loader that calculates variables when requested. We here override those to always
 			// return the same precalculated settings provided.
+			//
+			// `link` is a shortcode attribute, so a Contributor chooses it. The modern template prints it
+			// through esc_url(); the legacy path hands it to LegacyImage, whose imageURL reaches href and
+			// data-src, so it gets the same protocol filter here (audit #4.1-B).
 			$params['image']->container[0]->_cache_overrides['caption']      = $displayed_gallery->inner_content;
 			$params['image']->container[0]->_cache_overrides['classname']    = 'ngg-singlepic ' . $display_settings['float'];
-			$params['image']->container[0]->_cache_overrides['imageURL']     = $display_settings['link'];
+			$params['image']->container[0]->_cache_overrides['imageURL']     = esc_url_raw( $display_settings['link'] );
 			$params['image']->container[0]->_cache_overrides['thumbnailURL'] = $thumbnail_url;
 			$params['target'] = $target;
 

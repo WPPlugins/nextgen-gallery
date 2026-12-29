@@ -28,11 +28,42 @@ use Imagely\NGG\Display\GalleryDetector;
 class DisplayManager {
 
 	/**
+	 * Source names the imagely shortcode renders without a saved gallery or album record.
+	 *
+	 * The random_images source name plus the aliases SourceManager registers for it.
+	 *
+	 * @var string[]
+	 */
+	const IMAGELY_RANDOM_SOURCES = [ 'random_images', 'random', 'random_image' ];
+
+	/**
+	 * Images a random images imagely shortcode shows when it names no valid count; the block
+	 * editor's default, which the legacy Attach to Post picker used as well.
+	 *
+	 * @var int
+	 */
+	const IMAGELY_RANDOM_DEFAULT_COUNT = 20;
+
+	/**
+	 * Album-level display settings a legacy album shortcode takes from the album it renders.
+	 *
+	 * @var string[]
+	 */
+	const LEGACY_ALBUM_SETTING_KEYS = [ 'enable_descriptions', 'caption_lines' ];
+
+	/**
 	 * Array of enqueued displayed gallery IDs
 	 *
 	 * @var array
 	 */
 	public static $enqueued_displayed_gallery_ids = [];
+
+	/**
+	 * Object names already added by add_script_data(), keyed by script handle.
+	 *
+	 * @var array
+	 */
+	private static $script_data_objects = [];
 
 	/**
 	 * The post whose content is currently being scanned for galleries.
@@ -71,6 +102,9 @@ class DisplayManager {
 		add_filter( 'the_content', [ $self, '_render_related_images' ] );
 
 		add_action( 'init', [ $self, 'register_resources' ], 12 );
+
+		// Elementor's editor replaces the script and style registries before it renders the page's widgets.
+		add_action( 'elementor/editor/before_enqueue_scripts', [ $self, 'restore_resources' ] );
 
 		add_action( 'admin_bar_menu', [ $self, 'add_admin_bar_menu' ], 100 );
 
@@ -198,14 +232,17 @@ class DisplayManager {
 				continue;
 			}
 
-			$params = shortcode_parse_atts( trim( $shortcode[0], '[]' ) );
-			if ( in_array( $params[0], $ngg_shortcodes_keys, true ) ) { // Don't pass 0 => 'ngg' as a parameter, it's just part of the shortcode itself.
-				unset( $params[0] );
+			// Group 3 is the attribute string, which is what do_shortcode_tag() parses. Group 0
+			// is the whole match, so it still carries the tag, any enclosed content, the closing
+			// tag and the self-closing slash, all of which would be read as attributes.
+			$params = shortcode_parse_atts( $shortcode[3] );
+			if ( ! is_array( $params ) ) {
+				$params = [];
 			}
 
 			// Special handling for the imagely shortcode
 			if ( 'imagely' === $this_shortcode_name ) {
-				$params = self::convert_imagely_params_for_enqueuing( $params );
+				$params = self::convert_imagely_params( $params );
 				if ( ! $params ) {
 					continue; // Skip if gallery not found or no ID provided
 				}
@@ -248,12 +285,20 @@ class DisplayManager {
 	}
 
 	/**
-	 * Converts imagely shortcode parameters to standard NGG parameters for resource enqueuing
+	 * Converts imagely shortcode parameters to standard NGG display parameters.
+	 *
+	 * The imagely shortcode addresses a gallery or album directly, where NGG's own
+	 * parameters describe a displayed gallery, so anything resolving an imagely
+	 * shortcode has to translate first.
 	 *
 	 * @param array $params The imagely shortcode parameters
 	 * @return array|false The converted parameters or false if gallery/album not found
 	 */
-	private static function convert_imagely_params_for_enqueuing( $params ) {
+	public static function convert_imagely_params( $params ) {
+		if ( self::is_imagely_random_source( $params ) ) {
+			return self::convert_imagely_random_params( $params );
+		}
+
 		// Check if this is a gallery or album shortcode
 		$gallery_id = isset( $params['id'] ) ? intval( $params['id'] ) : 0;
 		$album_id   = isset( $params['album'] ) ? intval( $params['album'] ) : 0;
@@ -283,14 +328,17 @@ class DisplayManager {
 				// Get settings for the current display type
 				$current_display_type = ! empty( $gallery->display_type ) ? $gallery->display_type : 'photocrati-nextgen_basic_thumbnails';
 				if ( isset( $gallery->display_type_settings[ $current_display_type ] ) ) {
-					$display_params = array_merge( $display_params, $gallery->display_type_settings[ $current_display_type ] );
+					$display_params = array_merge( $display_params, GalleryMapper::normalize_display_type_settings( $current_display_type, $gallery->display_type_settings[ $current_display_type ] ) );
 				}
 			}
 
-			// Ensure ecommerce is enabled when set on the gallery record
-			if ( ! empty( $gallery->is_ecommerce_enabled ) ) {
-				$display_params['is_ecommerce_enabled'] = 1;
-			}
+			// The gallery column is authoritative for a gallery addressed by its ID. eCommerce is a
+			// gallery-level column in the new admin - the display type's "Customize" tab has no
+			// eCommerce control - so write both directions. Without the explicit 0 a display type
+			// whose defaults turn eCommerce on (Pro Tile ships 'is_ecommerce_enabled' => '1') wins
+			// the merge in DisplayedGallery::merge_display_settings() and keeps the cart on a
+			// gallery whose own toggle is off (#858).
+			$display_params['is_ecommerce_enabled'] = empty( $gallery->is_ecommerce_enabled ) ? 0 : 1;
 
 			// Set the gallery source
 			$display_params['source']        = 'galleries';
@@ -337,6 +385,61 @@ class DisplayManager {
 		$display_params = array_merge( $display_params, $params );
 
 		return $display_params;
+	}
+
+	/**
+	 * Whether imagely shortcode parameters ask for random images rather than a saved gallery or album.
+	 *
+	 * @param mixed $params The imagely shortcode parameters.
+	 * @return bool
+	 */
+	public static function is_imagely_random_source( $params ) {
+		if ( ! is_array( $params ) ) {
+			return false;
+		}
+
+		$source = isset( $params['src'] ) ? $params['src'] : ( isset( $params['source'] ) ? $params['source'] : '' );
+
+		return is_string( $source ) && in_array( strtolower( trim( $source ) ), self::IMAGELY_RANDOM_SOURCES, true );
+	}
+
+	/**
+	 * Converts a random images imagely shortcode to standard NGG display parameters.
+	 *
+	 * [imagely src="random_images" images="12" display="photocrati-nextgen_basic_thumbnails"]
+	 * becomes the same parameters [ngg src="random_images" maximum_entity_count="12" ...] uses. There
+	 * is no gallery or album record to read settings from, so every other attribute passes through as
+	 * a display setting, exactly as it does for the ngg shortcode.
+	 *
+	 * @param array $params The imagely shortcode parameters.
+	 * @return array
+	 */
+	private static function convert_imagely_random_params( $params ) {
+		// The renderer reads 'id' as a persisted displayed gallery and 'album' means an album
+		// shortcode; neither belongs to a random images source.
+		unset( $params['id'], $params['album'], $params['src'] );
+
+		$params['source'] = 'random_images';
+
+		// The number of images: 'images' (the block's attribute), else the ngg spelling, else the
+		// default the block editor shows. Read the same way as the editor reads it, so the count its
+		// summary card shows is the count rendered: a value below one is missing, not its absolute
+		// value.
+		$count = 0;
+		foreach ( [ 'images', 'maximum_entity_count' ] as $key ) {
+			if ( isset( $params[ $key ] ) && is_scalar( $params[ $key ] ) && intval( $params[ $key ] ) > 0 ) {
+				$count = intval( $params[ $key ] );
+				break;
+			}
+		}
+		unset( $params['images'] );
+		$params['maximum_entity_count'] = $count > 0 ? $count : self::IMAGELY_RANDOM_DEFAULT_COUNT;
+
+		if ( empty( $params['display'] ) && empty( $params['display_type'] ) ) {
+			$params['display_type'] = NGG_BASIC_THUMBNAILS;
+		}
+
+		return $params;
 	}
 
 	/**
@@ -527,16 +630,42 @@ class DisplayManager {
 	public function _render_related_images( $content ) {
 		$settings = Settings::get_instance();
 
-		if ( $settings->get( 'activateTags' ) ) {
-			$related = self::_render_related_string();
+		if ( ! $settings->get( 'activateTags' ) || ! self::is_related_images_context() ) {
+			return $content;
+		}
 
-			if ( null !== $related ) {
-				$heading  = $settings->get( 'relatedHeading' );
-				$content .= $heading . $related;
-			}
+		$related = self::_render_related_string();
+
+		// _render_related_string() returns '' when the post has no terms or no image matches.
+		if ( '' !== trim( (string) $related ) ) {
+			$content .= $settings->get( 'relatedHeading' ) . $related;
 		}
 
 		return $content;
+	}
+
+	/**
+	 * Whether the content being filtered is the single post the visitor is viewing.
+	 *
+	 * The setting is "Show Related Images on Posts?": pages, archives and other posts rendered
+	 * on the same view (widgets, related posts blocks) get nothing.
+	 *
+	 * @return bool
+	 */
+	public static function is_related_images_context() {
+		/**
+		 * Filters the post types whose single view shows related images.
+		 *
+		 * @param string[] $post_types Post types. Default [ 'post' ].
+		 */
+		$post_types = array_filter( (array) \apply_filters( 'ngg_related_images_post_types', [ 'post' ] ) );
+
+		// is_singular( [] ) is true for every post type.
+		if ( ! $post_types ) {
+			return false;
+		}
+
+		return \is_singular( $post_types ) && (int) \get_the_ID() === (int) \get_queried_object_id();
 	}
 
 	/**
@@ -720,6 +849,25 @@ class DisplayManager {
 	}
 
 	/**
+	 * Registers the scripts and styles again when something emptied the registry after init.
+	 *
+	 * Elementor's editor replaces the global WP_Scripts and WP_Styles objects and then renders the page's widgets
+	 * to fill its editor data. A gallery in one of them enqueues ngg_lightbox_context, which depends on ngg_common
+	 * and photocrati_ajax, and WordPress 6.9.1 and later report those as unregistered dependencies (GitHub #779).
+	 *
+	 * Nothing happens while photocrati_ajax is still registered, so its localized data is never added twice.
+	 *
+	 * @return void
+	 */
+	public function restore_resources() {
+		if ( \wp_script_is( 'photocrati_ajax', 'registered' ) ) {
+			return;
+		}
+
+		$this->register_resources();
+	}
+
+	/**
 	 * Enqueue GA4 tracking script when Pro/Plus/Starter is active, addon is enabled, and Measurement ID is configured.
 	 * Assumes gtag.js is already on the page (MonsterInsights, Site Kit, or manual install).
 	 */
@@ -778,24 +926,35 @@ class DisplayManager {
 	 * @return string
 	 */
 	public function display_images( $params, $inner_content = null ) {
-		$params   = self::apply_album_descriptions_setting( $params );
+		$params   = self::apply_album_display_settings( $params );
 		$renderer = Renderer::get_instance();
 		return $renderer->display_images( $params, $inner_content );
 	}
 
 	/**
-	 * Applies an album's saved descriptions setting to a legacy shortcode that did not set one.
+	 * Applies an album's saved display settings to a legacy shortcode that did not set them.
 	 *
 	 * The legacy shortcode takes its display settings from its own attributes and otherwise falls
-	 * back to the display type's global row, so an album's own toggle never reached the renderer.
-	 * Only the descriptions setting is layered here, and only underneath the shortcode attributes,
-	 * so an explicit attribute stays authoritative.
+	 * back to the display type's global row, so an album's own settings never reached the renderer.
+	 * Only the keys in LEGACY_ALBUM_SETTING_KEYS are layered here, and each only when the shortcode
+	 * does not set it, so an explicit attribute stays authoritative.
 	 *
 	 * @param array $params Shortcode parameters.
 	 * @return array
 	 */
-	private static function apply_album_descriptions_setting( $params ) {
-		if ( ! is_array( $params ) || isset( $params['enable_descriptions'] ) ) {
+	public static function apply_album_display_settings( $params ) {
+		if ( ! is_array( $params ) ) {
+			return $params;
+		}
+
+		$missing = array_filter(
+			self::LEGACY_ALBUM_SETTING_KEYS,
+			function ( $key ) use ( $params ) {
+				return ! isset( $params[ $key ] );
+			}
+		);
+
+		if ( empty( $missing ) ) {
 			return $params;
 		}
 
@@ -850,8 +1009,14 @@ class DisplayManager {
 
 		$stored = $album->display_type_settings[ $display_type ];
 
-		if ( is_array( $stored ) && array_key_exists( 'enable_descriptions', $stored ) ) {
-			$params['enable_descriptions'] = $stored['enable_descriptions'];
+		if ( ! is_array( $stored ) ) {
+			return $params;
+		}
+
+		foreach ( $missing as $key ) {
+			if ( array_key_exists( $key, $stored ) ) {
+				$params[ $key ] = $stored[ $key ];
+			}
 		}
 
 		return $params;
@@ -877,11 +1042,12 @@ class DisplayManager {
 		}
 
 		if ( empty( $dirs['default'] ) ) {
-			// In case the module path cannot be determined, we must intervene here if the resulting string is just '/templates'
-			// which is a place where template files should not be stored.
-			$directory = \C_NextGEN_Bootstrap::get_legacy_module_directory( $display_type->name ) . DIRECTORY_SEPARATOR . 'templates';
-			if ( '/templates' !== $directory ) {
-				$dirs['default'] = $directory;
+			// When the module path cannot be determined, add no default directory at all. Checking the
+			// resolved module directory (rather than string-matching the joined path against '/templates')
+			// keeps the guard independent of DIRECTORY_SEPARATOR, so Windows hosts never get '\templates'.
+			$module_dir = \C_NextGEN_Bootstrap::get_legacy_module_directory( $display_type->name );
+			if ( ! empty( $module_dir ) ) {
+				$dirs['default'] = $module_dir . DIRECTORY_SEPARATOR . 'templates';
 			}
 		}
 
@@ -922,25 +1088,53 @@ class DisplayManager {
 
 		// Has the script been registered or enqueued?
 		if ( isset( $wp_scripts->registered[ $handle ] ) ) {
-			// Get the associated data with this script.
-			$script = &$wp_scripts->registered[ $handle ];
-			$data   = isset( $script->extra['data'] ) ? $script->extra['data'] : '';
+			$script = $wp_scripts->registered[ $handle ];
+
+			if ( ! isset( $script->extra['data'] ) ) {
+				$script->extra['data'] = '';
+			}
 
 			// Construct the addition.
 			$addition = $define ? "\nvar {$object_name} = " . wp_json_encode( $object_value ) . ';' : "\n{$object_name} = " . wp_json_encode( $object_value ) . ';';
 
-			// Add the addition.
-			if ( $override ) {
-				$data  .= $addition;
-				$retval = true;
-			} elseif ( strpos( $data, $object_name ) === false ) {
-				$data  .= $addition;
+			// Dedupe through a registry instead of scanning the accumulated data on every call: with
+			// many galleries on one request that scan, and the string copy it forced, made this
+			// quadratic (#922). The registry holds the names we added; 'foreign' holds what anyone
+			// else wrote to the handle, which still has to be scanned. Only the bytes added since
+			// the last call are taken, so a caller that localizes once per gallery (the Pro lightbox
+			// does) cannot grow what is scanned back to the whole buffer. A different dependency
+			// object means the handle was re-registered or WP_Scripts replaced: nothing recorded is
+			// in the DOM any more, so the registry starts over.
+			$state  = isset( self::$script_data_objects[ $handle ] ) ? self::$script_data_objects[ $handle ] : null;
+			$length = strlen( $script->extra['data'] );
+
+			// The dependency itself, not its spl_object_id: holding it keeps the id from being
+			// recycled onto the replacement, which would read as the same handle.
+			if ( null === $state || $state['object'] !== $script || $length < $state['length'] ) {
+				$state = [
+					'object'  => $script,
+					'foreign' => $script->extra['data'],
+					'length'  => $length,
+					'names'   => [],
+				];
+			} elseif ( $length > $state['length'] ) {
+				$state['foreign'] .= substr( $script->extra['data'], $state['length'] );
+				$state['length']   = $length;
+			}
+
+			$exists = isset( $state['names'][ $object_name ] )
+				|| ( '' !== $state['foreign'] && strpos( $state['foreign'], $object_name ) !== false );
+
+			if ( $override || ! $exists ) {
+				$script->extra['data'] .= $addition;
+
+				$state['names'][ $object_name ] = true;
+				$state['length']                = strlen( $script->extra['data'] );
+
 				$retval = true;
 			}
 
-			$script->extra['data'] = $data;
-
-			unset( $script );
+			self::$script_data_objects[ $handle ] = $state;
 		}
 
 		return $retval;
@@ -957,7 +1151,11 @@ class DisplayManager {
 		// Default parameters
 		$params = shortcode_atts(
 			[
-				'id' => 0,
+				'id'              => 0,
+				// Per-placement sort, as [ngg] already accepts (#922). Empty = the gallery's own
+				// sort, then the site setting (resolved in Renderer::params_to_displayed_gallery()).
+				'order_by'        => '',
+				'order_direction' => '',
 			],
 			$params
 		);
@@ -994,18 +1192,24 @@ class DisplayManager {
 			// Get settings for the current display type
 			$current_display_type = ! empty( $gallery->display_type ) ? $gallery->display_type : 'photocrati-nextgen_basic_thumbnails';
 			if ( isset( $gallery->display_type_settings[ $current_display_type ] ) ) {
-				$display_params = array_merge( $display_params, $gallery->display_type_settings[ $current_display_type ] );
+				$display_params = array_merge( $display_params, GalleryMapper::normalize_display_type_settings( $current_display_type, $gallery->display_type_settings[ $current_display_type ] ) );
 			}
 		}
 
-		// Ensure ecommerce is enabled when set on the gallery record
-		if ( ! empty( $gallery->is_ecommerce_enabled ) ) {
-			$display_params['is_ecommerce_enabled'] = 1;
-		}
+		// The gallery column is authoritative for a gallery addressed by its ID - see the identical
+		// write in convert_imagely_params() for why the 0 has to be explicit (#858).
+		$display_params['is_ecommerce_enabled'] = empty( $gallery->is_ecommerce_enabled ) ? 0 : 1;
 
 		// Set the gallery source
 		$display_params['source']        = 'galleries';
 		$display_params['container_ids'] = $gallery_id;
+
+		// An unset sort attribute must stay unset, or it would hide the gallery's own sort.
+		foreach ( [ 'order_by', 'order_direction' ] as $sort_key ) {
+			if ( '' === (string) $params[ $sort_key ] ) {
+				unset( $params[ $sort_key ] );
+			}
+		}
 
 		// Allow shortcode parameters to override gallery settings
 		$display_params = array_merge( $display_params, $params );
@@ -1019,13 +1223,18 @@ class DisplayManager {
 	}
 
 	/**
-	 * Handles the imagely shortcode for both galleries and albums
+	 * Handles the imagely shortcode for galleries, albums and random images
 	 *
 	 * @param array  $params        Shortcode parameters
 	 * @param string $inner_content Inner content (unused)
 	 * @return string Rendered output
 	 */
 	public function display_imagely_shortcode( $params, $inner_content = null ) {
+		// Random images have no gallery or album record behind them (#909).
+		if ( self::is_imagely_random_source( $params ) ) {
+			return Renderer::get_instance()->display_images( self::convert_imagely_params( $params ), $inner_content );
+		}
+
 		// Check if this is a gallery or album shortcode
 		if ( isset( $params['album'] ) ) {
 			return $this->display_album_by_id( $params, $inner_content );

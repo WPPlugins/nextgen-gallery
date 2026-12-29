@@ -356,18 +356,21 @@ class LegacyThumbnail {
 	 */
 	public function destruct() {
 		if ( is_resource( $this->newImage ) || $this->newImage instanceof \GdImage ) {
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			@imagedestroy( $this->newImage );
+			if ( PHP_VERSION_ID < 80000 ) { // imagedestroy() is a no-op since PHP 8.0 and deprecated in 8.5.
+				imagedestroy( $this->newImage );
+			}
 		}
 
 		if ( is_resource( $this->oldImage ) || $this->oldImage instanceof \GdImage ) {
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			@imagedestroy( $this->oldImage );
+			if ( PHP_VERSION_ID < 80000 ) {
+				imagedestroy( $this->oldImage );
+			}
 		}
 
 		if ( is_resource( $this->workingImage ) || $this->workingImage instanceof \GdImage ) {
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			@imagedestroy( $this->workingImage );
+			if ( PHP_VERSION_ID < 80000 ) {
+				imagedestroy( $this->workingImage );
+			}
 		}
 	}
 
@@ -499,7 +502,9 @@ class LegacyThumbnail {
 		imagestring( $errImg, 3, 6, 6, 'Error:', $fgColor2 );
 		imagestring( $errImg, 3, 55, 6, $this->errmsg, $fgColor1 );
 		imagepng( $errImg );
-		imagedestroy( $errImg );
+		if ( PHP_VERSION_ID < 80000 ) {
+			imagedestroy( $errImg );
+		}
 	}
 
 	/**
@@ -563,7 +568,9 @@ class LegacyThumbnail {
 		$this->calcImageSize( $this->currentDimensions['width'], $this->currentDimensions['height'] );
 
 		if ( $this->workingImage != null && $this->workingImage != $this->oldImage ) {
-				ImageDestroy( $this->workingImage );
+			if ( PHP_VERSION_ID < 80000 ) {
+				imagedestroy( $this->workingImage );
+			}
 				$this->workingImage = null;
 		}
 
@@ -586,7 +593,9 @@ class LegacyThumbnail {
 			$this->currentDimensions['height']
 		);
 
-		ImageDestroy( $this->oldImage );
+		if ( PHP_VERSION_ID < 80000 ) {
+			imagedestroy( $this->oldImage );
+		}
 
 		$this->oldImage                    = $this->workingImage;
 		$this->newImage                    = $this->workingImage;
@@ -650,7 +659,9 @@ class LegacyThumbnail {
 		$cropY = intval( ( $this->currentDimensions['height'] - $cropSize ) / 2 );
 
 		if ( $this->workingImage != null && $this->workingImage != $this->oldImage ) {
-				ImageDestroy( $this->workingImage );
+			if ( PHP_VERSION_ID < 80000 ) {
+				imagedestroy( $this->workingImage );
+			}
 				$this->workingImage = null;
 		}
 
@@ -713,7 +724,9 @@ class LegacyThumbnail {
 		}
 
 		if ( $this->workingImage != null && $this->workingImage != $this->oldImage ) {
-				ImageDestroy( $this->workingImage );
+			if ( PHP_VERSION_ID < 80000 ) {
+				imagedestroy( $this->workingImage );
+			}
 				$this->workingImage = null;
 		}
 
@@ -736,7 +749,9 @@ class LegacyThumbnail {
 			$height
 		);
 
-		ImageDestroy( $this->oldImage );
+		if ( PHP_VERSION_ID < 80000 ) {
+			imagedestroy( $this->oldImage );
+		}
 
 		$this->oldImage                    = $this->workingImage;
 		$this->newImage                    = $this->workingImage;
@@ -745,7 +760,7 @@ class LegacyThumbnail {
 	}
 
 	/**
-	 * Outputs the image to the screen, or saves to $name if supplied.  Quality of JPEG images can be controlled with the $quality variable
+	 * Outputs the image to the screen, or saves to $name if supplied.  Quality of JPEG and WebP images can be controlled with the $quality variable
 	 *
 	 * @param int    $quality
 	 * @param string $name
@@ -787,19 +802,23 @@ class LegacyThumbnail {
 				}
 				break;
 			case 'WEBP':
+				// Without $quality GD writes WebP at its own default of 80, ignoring imgQuality. See #1044.
+				// A non-positive request keeps that default rather than writing near-blank output at
+				// quality 0, which is what this arm produced before quality was passed at all. See #302.
+				$webp_quality = ( $quality > 0 ) ? $quality : -1;
 				if ( $name != '' ) {
 					// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-					$this->error = ! @imagewebp( $this->newImage, $name );
+					$this->error = ! @imagewebp( $this->newImage, $name, $webp_quality );
 				} else {
 					header( 'Content-type: image/webp' );
-					imagewebp( $this->newImage );
+					imagewebp( $this->newImage, null, $webp_quality );
 				}
 				break;
 		}
 	}
 
 	/**
-	 * Saves image as $name (can include file path), with quality of # percent if file is a jpeg
+	 * Saves image as $name (can include file path), with quality of # percent if file is a jpeg or webp
 	 *
 	 * @param string $name
 	 * @param int    $quality
@@ -849,11 +868,11 @@ class LegacyThumbnail {
 			0,
 			0,
 			0,
-			$reflectedPart,
+			(int) $reflectedPart,
 			$width,
 			$reflectionHeight,
 			$width,
-			( $height - $reflectedPart )
+			(int) ( $height - $reflectedPart )
 		);
 		$this->imageFlipVertical();
 
@@ -862,7 +881,7 @@ class LegacyThumbnail {
 		imagealphablending( $this->workingImage, true );
 
 		for ( $i = 0;$i < $reflectionHeight;$i++ ) {
-			$colorToPaint = imagecolorallocatealpha( $this->workingImage, 255, 255, 255, ( $i / $reflectionHeight * -1 + 1 ) * $white );
+			$colorToPaint = imagecolorallocatealpha( $this->workingImage, 255, 255, 255, (int) ( ( $i / $reflectionHeight * -1 + 1 ) * $white ) );
 			imagefilledrectangle( $this->workingImage, 0, $height + $i, $width, $height + $i, $colorToPaint );
 		}
 
@@ -1035,8 +1054,13 @@ class LegacyThumbnail {
 			$color = '000000';
 		}
 		// set font path.
-		$wmFontPath = NGGALLERY_ABSPATH . 'fonts/' . $wmFont;
-		if ( ! is_readable( $wmFontPath ) ) {
+		// SECURITY: the font is a file NAME, never a path. Security::resolve_watermark_font()
+		// cuts it down with basename() and only returns a file inside the bundled fonts/
+		// directory or the site's uploads/nextgen-fonts/ (#161), so "../../../../etc/passwd"
+		// cannot reach is_readable()/FreeType below. It also returns null for an empty or
+		// refused name rather than the fonts/ directory itself.
+		$wmFontPath = \Imagely\NGG\Util\Security::resolve_watermark_font( $wmFont );
+		if ( null === $wmFontPath ) {
 			return;
 		}
 
@@ -1095,7 +1119,7 @@ class LegacyThumbnail {
 		// Put text on the image, line-by-line.
 		$y_pos = $wmSize;
 		foreach ( $lines as $line ) {
-			imagettftext( $this->workingImage, $wmSize, 0, 0, $y_pos, $TextColor, $this->correct_gd_unc_path( $wmFontPath ), $line );
+			imagettftext( $this->workingImage, $wmSize, 0, 0, (int) $y_pos, $TextColor, $this->correct_gd_unc_path( $wmFontPath ), $line );
 			$y_pos += $line_height;
 		}
 
@@ -1124,10 +1148,10 @@ class LegacyThumbnail {
 	 *
 	 * Note: ImageTTFBBox() is unreliable with large font sizes
 	 *
-	 * @param $wmSize
-	 * @param $fontAngle
-	 * @param $wmFontPath
-	 * @param $text
+	 * @param int|float $wmSize
+	 * @param int|float $fontAngle
+	 * @param string    $wmFontPath
+	 * @param string    $text
 	 * @return array
 	 */
 	public function ImageTTFBBoxDimensions( $wmSize, $fontAngle, $wmFontPath, $text ) {
@@ -1158,6 +1182,8 @@ class LegacyThumbnail {
 	 * @param string $relPOS
 	 * @param int    $xPOS
 	 * @param int    $yPOS
+	 * @return bool True when the watermark was composited; false when its image
+	 *              could not be loaded (refused, unreachable or not an image).
 	 */
 	public function watermarkImage( $relPOS = 'botRight', $xPOS = 0, $yPOS = 0 ) {
 
@@ -1165,24 +1191,13 @@ class LegacyThumbnail {
 		if ( is_resource( $this->watermarkImgPath ) || $this->watermarkImgPath instanceof \GdImage ) {
 			$this->workingImage = $this->watermarkImgPath;
 		} else {
-			// (possibly) search for the file from the document root.
-			if ( ! is_file( $this->watermarkImgPath ) ) {
-				$fs = \Imagely\NGG\Util\Filesystem::get_instance();
-				if ( is_file( $fs->join_paths( $fs->get_document_root( 'content' ), $this->watermarkImgPath ) ) ) {
-					$this->watermarkImgPath = $fs->get_document_root( 'content' ) . $this->watermarkImgPath;
-				}
-			}
-
-			if ( empty( $this->watermarkImgPath ) ) {
-				return;
-			}
-
-			// Would you really want to use anything other than a png?
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			$this->workingImage = @imagecreatefrompng( $this->watermarkImgPath );
-			// if it's not a valid file die...
-			if ( empty( $this->workingImage ) || ( ! $this->workingImage ) ) {
-				return;
+			// One loader for every renderer and the settings preview (#1104): an own-site
+			// URL is read from disk, another http(s) URL is fetched with wp_safe_remote_get(),
+			// any other stream wrapper is refused (#1084) and a local path is contained to
+			// the install before it is opened.
+			$this->workingImage = \Imagely\NGG\Util\Security::load_watermark_image( $this->watermarkImgPath );
+			if ( ! $this->workingImage ) {
+				return false;
 			}
 		}
 
@@ -1198,7 +1213,7 @@ class LegacyThumbnail {
 				$dest_y = 0 + $yPOS;
 				break;
 			case 'mid':
-				$dest_y = ( $sourcefile_height / 2 ) - ( $watermarkfile_height / 2 );
+				$dest_y = (int) ( ( $sourcefile_height - $watermarkfile_height ) / 2 ) + $yPOS;
 				break;
 			case 'bot':
 				$dest_y = $sourcefile_height - $watermarkfile_height - $yPOS;
@@ -1212,7 +1227,7 @@ class LegacyThumbnail {
 				$dest_x = 0 + $xPOS;
 				break;
 			case 'Center':
-				$dest_x = ( $sourcefile_width / 2 ) - ( $watermarkfile_width / 2 );
+				$dest_x = (int) ( ( $sourcefile_width - $watermarkfile_width ) / 2 ) + $xPOS;
 				break;
 			case 'Right':
 				$dest_x = $sourcefile_width - $watermarkfile_width - $xPOS;
@@ -1221,6 +1236,14 @@ class LegacyThumbnail {
 				$dest_x = 0;
 				break;
 		}
+
+		// Offsets nudge the watermark away from its anchor, including on the centred axes.
+		// Bound each coordinate to its own anchor range so an offset cannot push the watermark
+		// off the canvas, while a watermark larger than the canvas keeps overflowing from centre.
+		$x_edge = $sourcefile_width - $watermarkfile_width;
+		$y_edge = $sourcefile_height - $watermarkfile_height;
+		$dest_x = min( max( (int) $dest_x, min( 0, $x_edge ) ), max( 0, $x_edge ) );
+		$dest_y = min( max( (int) $dest_y, min( 0, $y_edge ) ), max( 0, $y_edge ) );
 
 		// if a gif, we have to upsample it to a truecolor image.
 		if ( $this->format == 'GIF' ) {
@@ -1247,6 +1270,8 @@ class LegacyThumbnail {
 				100
 			);
 		}
+
+		return true;
 	}
 
 	/**

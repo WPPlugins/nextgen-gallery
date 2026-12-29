@@ -7,6 +7,7 @@ use Imagely\NGG\DataMappers\Gallery as GalleryMapper;
 use Imagely\NGG\DataMappers\Image as ImageMapper;
 use Imagely\NGG\DataStorage\Manager as StorageManager;
 use Imagely\NGG\DataTypes\DisplayedGallery;
+use Imagely\NGG\PrivateGalleries\ClientPage;
 
 /**
  * REST API controller for Attach to Post functionality.
@@ -109,6 +110,7 @@ class AttachToPost extends \WP_REST_Controller {
 		}
 
 		foreach ( $galleries as &$gallery ) {
+			$gallery              = ClientPage::without_secrets( $gallery );
 			$gallery->image_count = $counts[ (int) $gallery->gid ] ?? 0;
 
 			if ( $gallery->previewpic && isset( $preview_map[ (int) $gallery->previewpic ] ) ) {
@@ -262,12 +264,19 @@ class AttachToPost extends \WP_REST_Controller {
 
 		$response['items'] = $displayed_gallery->get_entities( false, false, false, 'both' );
 
+  // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
+		$is_album_source = in_array( $displayed_gallery->source, [ 'album','albums' ] );
+
+		// Preview images for every entity in one IN() query, not one find() each.
+		$preview_map = $is_album_source ? $this->find_preview_images( $image_mapper, $response['items'] ) : [];
+
 		foreach ( $response['items'] as &$entity ) {
 			$image = $entity;
-   // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
-			if ( in_array( $displayed_gallery->source, [ 'album','albums' ] ) ) {
-				// Set the alttext of the preview image to the name of the gallery or album
-				$image = $image_mapper->find( $entity->previewpic );
+			if ( $is_album_source ) {
+				// Set the alttext of the preview image to the name of the gallery or album.
+				// Cloned: two entities can share one preview image, and alttext is per entity.
+				$preview = $preview_map[ (int) $entity->previewpic ] ?? null;
+				$image   = $preview ? clone $preview : null;
 				if ( $image ) {
 					if ( $entity->is_album ) {
 						/* translators: %s: album name */
@@ -296,5 +305,36 @@ class AttachToPost extends \WP_REST_Controller {
 		}
 
 		return new \WP_REST_Response( $response );
+	}
+
+	/**
+	 * Preview images for a set of entities, keyed by image id, in one query. See #1275.
+	 *
+	 * @param object $image_mapper
+	 * @param array  $entities
+	 * @return array
+	 */
+	private function find_preview_images( $image_mapper, $entities ) {
+		$ids = [];
+
+		foreach ( (array) $entities as $entity ) {
+			$pid = (int) ( $entity->previewpic ?? 0 );
+			if ( $pid ) {
+				$ids[ $pid ] = $pid;
+			}
+		}
+
+		if ( ! $ids ) {
+			return [];
+		}
+
+		$map  = [];
+		$rows = $image_mapper->select()->where( [ 'pid IN %s', array_values( $ids ) ] )->run_query( false, true );
+
+		foreach ( (array) $rows as $image ) {
+			$map[ (int) $image->pid ] = $image;
+		}
+
+		return $map;
 	}
 }

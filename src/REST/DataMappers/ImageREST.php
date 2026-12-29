@@ -8,12 +8,17 @@
 namespace Imagely\NGG\REST\DataMappers;
 
 use WP_REST_Request;
+use Imagely\NGG\REST\RouteId;
 use WP_REST_Response;
 use WP_Error;
 use Imagely\NGG\DataMappers\Gallery as GalleryMapper;
 use Imagely\NGG\DataMappers\Image as ImageMapper;
 use Imagely\NGG\DataTypes\Image;
+use Imagely\NGG\Display\I18N;
 use Imagely\NGG\Settings\GlobalSettings;
+use Imagely\NGG\Util\Filesystem;
+use Imagely\NGG\Util\GallerySort;
+use Imagely\NGG\Util\NaturalSort;
 use Imagely\NGG\Util\Security;
 use Imagely\NGG\Util\Transient;
 
@@ -24,6 +29,17 @@ use Imagely\NGG\Util\Transient;
  * @package Imagely\NGG\REST\DataMappers
  */
 class ImageREST {
+	/**
+	 * Most words of a `search` param matched one by one; a longer text is matched as a single
+	 * phrase, like WP_Query::parse_search(), so a request cannot pick the number of LIKE groups.
+	 */
+	const SEARCH_MAX_TERMS = 9;
+
+	/**
+	 * Longest `search` param accepted (characters); longer values are rejected with a 400.
+	 */
+	const SEARCH_MAX_LENGTH = 255;
+
 	/**
 	 * Register the REST API routes for images
 	 */
@@ -57,9 +73,11 @@ class ImageREST {
 						'default'           => 1,
 						'sanitize_callback' => 'absint',
 					],
+					// 'gallery' = the gallery's editor order: its own sort (#922), else its custom
+					// order. The gallery decides the direction then, so 'order' is ignored.
 					'orderby'    => [
 						'type'              => 'string',
-						'enum'              => [ 'sortorder', 'pid', 'filename', 'imagedate' ],
+						'enum'              => [ 'sortorder', 'pid', 'filename', 'imagedate', 'gallery' ],
 						'default'           => 'sortorder',
 						'sanitize_callback' => 'sanitize_text_field',
 					],
@@ -67,6 +85,22 @@ class ImageREST {
 						'type'              => 'string',
 						'enum'              => [ 'ASC', 'DESC' ],
 						'default'           => 'ASC',
+						'sanitize_callback' => 'sanitize_text_field',
+					],
+					'tag'        => [
+						'type'              => 'string',
+						'description'       => 'Only images carrying at least one of these ngg_tag slugs or names (comma separated). Combines with gallery_id and search.',
+						// Not sanitize_text_field(): it strips every %xx octet, and WordPress stores the
+						// slug of a non-Latin tag percent-encoded, so the filter would silently vanish
+						// and the whole gallery would be shown (and bulk-actioned) as "matching".
+						// Each item goes through sanitize_title() in resolve_tag_term_ids().
+						'sanitize_callback' => [ self::class, 'sanitize_tag_list' ],
+					],
+					'search'     => [
+						'type'              => 'string',
+						'description'       => 'Only images whose filename, alt/title text or description contains every given word (up to ' . self::SEARCH_MAX_TERMS . ' words; a longer text is matched as one phrase).',
+						'maxLength'         => self::SEARCH_MAX_LENGTH,
+						'validate_callback' => 'rest_validate_request_arg',
 						'sanitize_callback' => 'sanitize_text_field',
 					],
 				],
@@ -107,7 +141,7 @@ class ImageREST {
 					],
 					'alttext'      => [
 						'type'              => 'string',
-						'sanitize_callback' => 'sanitize_text_field',
+						'sanitize_callback' => [ self::class, 'sanitize_alttext' ],
 					],
 					'description'  => [
 						'type'              => 'string',
@@ -344,6 +378,16 @@ class ImageREST {
 	}
 
 	/**
+	 * Alt & title text keeps the legacy screen's safe HTML subset (I18N::get_kses_allowed_html()).
+	 *
+	 * @param mixed $value Raw value.
+	 * @return string
+	 */
+	public static function sanitize_alttext( $value ) {
+		return I18N::ngg_decode_sanitized_html_content( (string) $value );
+	}
+
+	/**
 	 * Check if user has permission to read images
 	 *
 	 * @return bool
@@ -390,8 +434,8 @@ class ImageREST {
 			return false;
 		}
 
-		$url_params = $request->get_url_params();
-		$image_id   = isset( $url_params['id'] ) ? (int) $url_params['id'] : 0;
+		// The id from the URL path only, and none at all when the query or body names another.
+		$image_id = RouteId::authorized_target( $request );
 		if ( $image_id <= 0 ) {
 			return false;
 		}
@@ -422,6 +466,33 @@ class ImageREST {
 	}
 
 	/**
+	 * Whether this site may extract an uploaded ZIP archive into a gallery.
+	 *
+	 * On multisite the network administrator decides, through "Allow ZIP uploads" on the Network
+	 * Options screen (wpmuZipUpload, off by default). The Add Gallery screen used to be the only
+	 * place that read it, so both upload handlers extracted archives a network had switched off
+	 * (audit #7.2, sub-entry B). Every reader now asks here: the screen, the legacy AJAX upload
+	 * action, this class's REST upload route and the storage layer's upload_zip().
+	 *
+	 * No super admin exemption, the same as check_folder_import_permission() for its twin
+	 * wpmuImportFolder.
+	 *
+	 * @return bool
+	 */
+	public static function can_upload_zips() {
+		return ! is_multisite() || (bool) GlobalSettings::get_instance()->get( 'wpmuZipUpload', false );
+	}
+
+	/**
+	 * The error both upload handlers return for a ZIP the network does not allow.
+	 *
+	 * @return string
+	 */
+	public static function zip_uploads_disabled_message() {
+		return __( 'ZIP uploads are disabled on this network. Upload the images individually, or ask your network administrator to allow ZIP uploads.', 'nggallery' );
+	}
+
+	/**
 	 * Check if user has permission to delete images
 	 *
 	 * @param WP_REST_Request $request The REST request object.
@@ -432,8 +503,8 @@ class ImageREST {
 			return false;
 		}
 
-		$url_params = $request->get_url_params();
-		$image_id   = isset( $url_params['id'] ) ? (int) $url_params['id'] : 0;
+		// The id from the URL path only, and none at all when the query or body names another.
+		$image_id = RouteId::authorized_target( $request );
 		if ( $image_id <= 0 ) {
 			return false;
 		}
@@ -516,13 +587,10 @@ class ImageREST {
 	/**
 	 * Get all images with optional filtering and pagination.
 	 *
-	 * @param WP_REST_Request $request The request object containing gallery_id, per_page, page, orderby, order parameters.
+	 * @param WP_REST_Request $request The request object containing gallery_id, tag, search, per_page, page, orderby, order parameters.
 	 * @return WP_REST_Response
 	 */
 	public static function get_images( WP_REST_Request $request ) {
-		global $wpdb;
-		$gallery_id = $request->get_param( 'gallery_id' );
-
 		// Get pagination parameters
 		$per_page_param = (int) $request->get_param( 'per_page' );
 		// Normalize all negative values to -1 (treated as "all") for consistency
@@ -538,33 +606,53 @@ class ImageREST {
 		$orderby = $request->get_param( 'orderby' ) ?? 'sortorder';
 		$order   = strtoupper( $request->get_param( 'order' ) ?? 'ASC' );
 
-		$mapper = ImageMapper::get_instance();
-		$query  = $mapper->select();
+		$gallery_id = (int) $request->get_param( 'gallery_id' );
 
-		if ( $gallery_id ) {
-			$query->where( [ 'galleryid = %d', $gallery_id ] );
+		if ( 'gallery' === $orderby ) {
+			list( $orderby, $order ) = GallerySort::editor_order( $gallery_id > 0 ? GalleryMapper::get_instance()->find( $gallery_id ) : null );
 		}
+
+		// Tag and search narrow the list to a set of image ids. An empty set means a filter
+		// matched nothing (an unknown tag, a search without hits): answer without a query.
+		$filter_pids = self::resolve_list_filter_pids( $request );
+		if ( [] === $filter_pids ) {
+			$response = new WP_REST_Response( [] );
+			$response->header( 'X-WP-Total', 0 );
+			$response->header( 'X-WP-TotalPages', 0 );
+			return $response;
+		}
+
+		// select() resets the mapper and returns it, so the count runs on its own select()
+		// before the page query is built; both get the same gallery, tag and search filters.
+		$mapper      = ImageMapper::get_instance();
+		$count_query = $mapper->select();
+		self::apply_list_filters( $count_query, $gallery_id, $filter_pids );
 
 		// Calculate total items for pagination
-		$count_query = $mapper->select();
-		if ( $gallery_id ) {
-			$count_query->where( [ 'galleryid = %d', $gallery_id ] );
-		}
 		$total_items = count( $count_query->run_query( false, false, true ) );
+
+		$query = $mapper->select();
+		self::apply_list_filters( $query, $gallery_id, $filter_pids );
 
 		// Add ordering and pagination. Append a deterministic pid tiebreaker so the
 		// displayed order matches the order ensure_sequential_sortorders() renumbers in
 		// (sortorder ASC, pid ASC). Without it, healing tied sortorders could reshuffle
 		// rows relative to what the user saw, landing a drag-drop on the wrong side.
-		$query->order_by( $orderby, $order );
-		if ( 'pid' !== $orderby ) {
-			$query->order_by( 'pid', 'ASC' );
+		// A natural order is resolved over the whole set first, so the LIMIT below still pages it.
+		$natural_column = NaturalSort::column( $orderby );
+		if ( ! $natural_column || ! NaturalSort::apply( $query, $natural_column, $order ) ) {
+			$query->order_by( $orderby, $order );
+			if ( 'pid' !== $orderby ) {
+				$query->order_by( 'pid', 'ASC' );
+			}
 		}
 		if ( -1 !== $per_page_param ) {
 			$query->limit( $per_page, $offset );
 		}
 
-		$images      = $query->run_query();
+		$images = $query->run_query();
+		// prepare_image_for_response() never throws: a damaged image comes back flagged with an
+		// 'error' key instead of failing the whole listing.
 		$images_data = array_map( [ self::class, 'prepare_image_for_response' ], $images );
 
 		$response = new WP_REST_Response( $images_data );
@@ -581,6 +669,160 @@ class ImageREST {
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Resolve the tag and search params of a GET /images request to the image ids they allow.
+	 *
+	 * Both filters are resolved to ids here, outside the mapper, on purpose: the Image mapper
+	 * rewrites the SQL it generates (every SELECT and FROM gains the extras join), so neither a
+	 * sub-select nor user-typed search text can be placed in one of its WHERE clauses.
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return int[]|null Allowed ids; an empty array when a filter matched nothing; null when
+	 *                    neither filter was given.
+	 */
+	private static function resolve_list_filter_pids( WP_REST_Request $request ) {
+		global $wpdb;
+
+		$pids = null;
+
+		// A tag list that holds no usable slug (blank, or only separators) is no filter at all.
+		$term_ids = self::resolve_tag_term_ids( (string) $request->get_param( 'tag' ) );
+		if ( null !== $term_ids ) {
+			// Through the ngg_tag taxonomy only, so a post_tag sharing the slug never leaks in.
+			$tagged = $term_ids ? get_objects_in_term( $term_ids, 'ngg_tag' ) : [];
+			$pids   = is_wp_error( $tagged ) ? [] : array_values( array_unique( array_map( 'intval', (array) $tagged ) ) );
+			if ( empty( $pids ) ) {
+				return [];
+			}
+		}
+
+		// Every word must appear in the filename, the alt/title text or the description: the
+		// columns the legacy Manage Galleries search looks at.
+		$search = trim( (string) $request->get_param( 'search' ) );
+		if ( '' !== $search ) {
+			$words = preg_split( '/\s+/', $search, -1, PREG_SPLIT_NO_EMPTY );
+			// Like WP_Query::parse_search(): past SEARCH_MAX_TERMS words the whole text is matched
+			// as one phrase, so the request cannot choose how many LIKE groups the query gets.
+			if ( count( $words ) > self::SEARCH_MAX_TERMS ) {
+				$words = [ $search ];
+			}
+
+			$clauses = [];
+			$binds   = [];
+			foreach ( $words as $word ) {
+				$like      = '%' . $wpdb->esc_like( $word ) . '%';
+				$clauses[] = '( `filename` LIKE %s OR `alttext` LIKE %s OR `description` LIKE %s )';
+				array_push( $binds, $like, $like, $like );
+			}
+
+			$gallery_id = (int) $request->get_param( 'gallery_id' );
+			if ( $gallery_id > 0 ) {
+				$clauses[] = '`galleryid` = %d';
+				$binds[]   = $gallery_id;
+			}
+
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $clauses holds placeholders only; every value is bound.
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- id lookup on the plugin's own table, per request.
+			$matches = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT `pid` FROM `{$wpdb->nggpictures}` WHERE " . implode( ' AND ', $clauses ),
+					$binds
+				)
+			);
+			// phpcs:enable
+
+			$matches = array_map( 'intval', (array) $matches );
+			$pids    = null === $pids ? $matches : array_values( array_intersect( $pids, $matches ) );
+			if ( empty( $pids ) ) {
+				return [];
+			}
+		}
+
+		return $pids;
+	}
+
+	/**
+	 * Sanitize the `tag` list param: plain text, tags stripped, percent-encoded slugs intact.
+	 *
+	 * @param mixed $value Raw param.
+	 * @return string
+	 */
+	public static function sanitize_tag_list( $value ) {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+		return trim( wp_strip_all_tags( (string) $value ) );
+	}
+
+	/**
+	 * Restrict a mapper select to a gallery and/or a set of image ids.
+	 *
+	 * @param \Imagely\NGG\DataMapper\TableDriver $query      Mapper select query.
+	 * @param int                                 $gallery_id Gallery id, 0 for every gallery.
+	 * @param int[]|null                          $pids       Allowed image ids, null for no restriction.
+	 * @return void
+	 */
+	private static function apply_list_filters( $query, $gallery_id, $pids ) {
+		if ( $gallery_id > 0 ) {
+			$query->where( [ 'galleryid = %d', $gallery_id ] );
+		}
+
+		if ( null !== $pids ) {
+			$query->where_raw( '`pid` IN (' . implode( ',', array_map( 'intval', $pids ) ) . ')' );
+		}
+	}
+
+	/**
+	 * Resolve a comma separated list of ngg_tag slugs or names to term ids.
+	 *
+	 * Names go through sanitize_title() like the legacy tag search, so "Summer 2024" finds the
+	 * tag whose slug is summer-2024.
+	 *
+	 * A list that names a tag which cannot be resolved (it sanitizes to nothing) matches
+	 * nothing rather than everything: a filter the user asked for must never widen the set.
+	 *
+	 * @param string $tag_list Comma separated tag slugs or names.
+	 * @return int[]|null Matching term ids, empty when none of the tags exist, null when the
+	 *                    list is blank (no filter requested).
+	 */
+	private static function resolve_tag_term_ids( $tag_list ) {
+		$slugs     = [];
+		$requested = false;
+		foreach ( explode( ',', (string) $tag_list ) as $item ) {
+			$item = trim( $item );
+			if ( '' === $item ) {
+				continue;
+			}
+			$requested = true;
+			$slug      = sanitize_title( $item );
+			if ( '' !== $slug ) {
+				$slugs[] = $slug;
+			}
+		}
+		if ( ! $requested ) {
+			return null;
+		}
+		$slugs = array_values( array_unique( $slugs ) );
+		if ( empty( $slugs ) ) {
+			return [];
+		}
+
+		$term_ids = get_terms(
+			[
+				'taxonomy'   => 'ngg_tag',
+				'slug'       => $slugs,
+				'fields'     => 'ids',
+				'hide_empty' => false,
+			]
+		);
+
+		if ( is_wp_error( $term_ids ) || ! is_array( $term_ids ) ) {
+			return [];
+		}
+
+		return array_map( 'intval', $term_ids );
 	}
 
 	/**
@@ -608,7 +850,7 @@ class ImageREST {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public static function update_image( WP_REST_Request $request ) {
-		$image_id = $request->get_param( 'id' );
+		$image_id = RouteId::from_url( $request );
 		$mapper   = ImageMapper::get_instance();
 		$image    = $mapper->find( $image_id );
 
@@ -674,7 +916,7 @@ class ImageREST {
 	public static function move_image( WP_REST_Request $request ) {
 		global $wpdb;
 
-		$pid        = (int) $request->get_param( 'id' );
+		$pid        = RouteId::from_url( $request );
 		$gallery_id = (int) $request->get_param( 'gallery_id' );
 
 		$mapper = ImageMapper::get_instance();
@@ -688,6 +930,24 @@ class ImageREST {
 		}
 
 		$table = $mapper->get_table_name();
+
+		// A drag gives the gallery a custom order (#922). While it is sorted by something else,
+		// the editor lists it in that order: renumber to it first, so the image lands where it
+		// was dropped and the rest keep the places the user saw.
+		$gallery          = GalleryMapper::get_instance()->find( $gallery_id );
+		list( $own_sort ) = GallerySort::for_gallery( $gallery );
+		if ( '' !== $own_sort && 'sortorder' !== $own_sort ) {
+			list( $editor_order_by, $editor_direction ) = GallerySort::editor_order( $gallery );
+
+			$synced = self::renumber_sortorders( $table, GallerySort::ordered_image_ids( $gallery_id, $editor_order_by, $editor_direction ) );
+			if ( is_wp_error( $synced ) ) {
+				return $synced;
+			}
+
+			$mapper->flush_query_cache();
+			Transient::flush( 'displayed_gallery_rendering' );
+			$image = $mapper->find( $pid );
+		}
 
 		// Heal galleries whose sortorders default to 0; only refetch when the heal actually ran.
 		$healed = self::ensure_sequential_sortorders( $gallery_id, $table );
@@ -708,6 +968,10 @@ class ImageREST {
 		}
 
 		if ( $target_sortorder === $current_sortorder ) {
+			$made_custom = self::make_gallery_order_custom( $gallery );
+			if ( is_wp_error( $made_custom ) ) {
+				return $made_custom;
+			}
 			return new WP_REST_Response( self::prepare_image_for_response( $image ), 200 );
 		}
 
@@ -785,8 +1049,41 @@ class ImageREST {
 		$mapper->flush_query_cache();
 		Transient::flush( 'displayed_gallery_rendering' );
 
+		$made_custom = self::make_gallery_order_custom( $gallery );
+		if ( is_wp_error( $made_custom ) ) {
+			return $made_custom;
+		}
+
 		$fresh = $mapper->find( $pid );
 		return new WP_REST_Response( self::prepare_image_for_response( $fresh ), 200 );
+	}
+
+	/**
+	 * Save "Custom order" as the gallery's own sort, so the front end shows the order the user
+	 * dragged (#922). No write when it already has it.
+	 *
+	 * @param object|null $gallery Gallery entity.
+	 * @return true|WP_Error WP_Error when the gallery could not be saved.
+	 */
+	private static function make_gallery_order_custom( $gallery ) {
+		if ( ! $gallery || 'sortorder' === GallerySort::for_gallery( $gallery )[0] ) {
+			return true;
+		}
+
+		$gallery->order_by        = 'sortorder';
+		$gallery->order_direction = 'ASC';
+		if ( ! GalleryMapper::get_instance()->save( $gallery ) ) {
+			// The images have moved, but the page keeps the gallery's previous sort: say so,
+			// so the editor reloads that order instead of showing one the page does not use.
+			return new WP_Error(
+				'ngg_move_failed',
+				__( 'The image was moved, but the gallery could not be switched to Custom order.', 'nggallery' ),
+				[ 'status' => 500 ]
+			);
+		}
+		Transient::flush( 'displayed_gallery_rendering' );
+
+		return true;
 	}
 
 	/**
@@ -924,6 +1221,19 @@ class ImageREST {
 			return false;
 		}
 
+		return self::renumber_sortorders( $table, array_map( 'intval', wp_list_pluck( $rows, 'pid' ) ) );
+	}
+
+	/**
+	 * Write sortorder 1..N to the given images, in the given order.
+	 *
+	 * @param string $table Fully-qualified images table name.
+	 * @param int[]  $pids  Image ids, in their new order.
+	 * @return bool|WP_Error True once written, WP_Error on write failure (nothing is kept then).
+	 */
+	private static function renumber_sortorders( $table, array $pids ) {
+		global $wpdb;
+
 		// Wrap the per-row renumber in its own transaction: a mid-loop write failure
 		// must not leave the gallery half-renumbered (a worse, possibly newly-duplicated
 		// state). This is separate from the move's own transaction, which has not started
@@ -932,9 +1242,9 @@ class ImageREST {
 		$wpdb->query( 'START TRANSACTION' );
 
 		$sortorder = 1;
-		foreach ( $rows as $row ) {
+		foreach ( $pids as $pid ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$update_result = $wpdb->update( $table, [ 'sortorder' => $sortorder ], [ 'pid' => (int) $row->pid ] );
+			$update_result = $wpdb->update( $table, [ 'sortorder' => $sortorder ], [ 'pid' => (int) $pid ] );
 			if ( false === $update_result ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 				$wpdb->query( 'ROLLBACK' );
@@ -961,7 +1271,7 @@ class ImageREST {
 	 */
 	public static function delete_image( WP_REST_Request $request ) {
 		global $wpdb;
-		$image_id = $request->get_param( 'id' );
+		$image_id = RouteId::from_url( $request );
 		$mapper   = ImageMapper::get_instance();
 		$image    = $mapper->find( $image_id );
 
@@ -1147,13 +1457,24 @@ class ImageREST {
 					$value = $image_data[ $field ];
 					if ( 'exclude' === $field ) {
 						$value = $value ? 1 : 0;
+					} elseif ( 'alttext' === $field ) { // Same sanitizers as the single-image route.
+						$value = self::sanitize_alttext( $value );
+					} elseif ( 'description' === $field ) {
+						$value = wp_kses_post( (string) $value );
 					}
 					$image->$field = $value;
 				}
 			}
 
 			try {
-				$mapper->save( $image );
+				if ( ! $mapper->save( $image ) ) { // Validation failed, e.g. empty alt text.
+					$errors[] = sprintf(
+						// translators: %d is the image ID.
+						__( 'Image %d was not saved: alt & title text is required.', 'nggallery' ),
+						$image_data['id']
+					);
+					continue;
+				}
 
 				// Handle tags separately using WordPress taxonomy functions
 				if ( isset( $image_data['tags'] ) ) {
@@ -1194,6 +1515,79 @@ class ImageREST {
 			],
 			count( $errors ) > 0 ? 207 : 200
 		);
+	}
+
+	/**
+	 * A name for an attachment that is usable in a message shown to an operator.
+	 *
+	 * Offloaded media has no local path, so get_attached_file() returns false for every id in
+	 * such a request - falling back to the raw id would name the whole failure list in database
+	 * numbers, and mb_basename( '' ) would name it in empty strings. The attachment URL still
+	 * resolves when the file is off-server, and the post title is the last thing that survives.
+	 *
+	 * @param int $id Attachment id.
+	 * @return string
+	 */
+	private static function attachment_display_name( $id ) {
+		$abspath = get_attached_file( $id );
+		if ( $abspath ) {
+			return \Imagely\NGG\Display\I18N::mb_basename( $abspath );
+		}
+
+		$url = wp_get_attachment_url( $id );
+		if ( $url ) {
+			return \Imagely\NGG\Display\I18N::mb_basename( strtok( $url, '?' ) );
+		}
+
+		// The title is only safe to echo back for a real attachment this user may read: ids
+		// arrive unvalidated, get_the_title() applies no capability check, and over REST
+		// is_admin() is false, so a draft or private post would otherwise have its title
+		// returned - prefixed "Private:" - to anyone who can manage galleries.
+		if ( 'attachment' === get_post_type( $id ) && current_user_can( 'read_post', $id ) ) {
+			$title = get_the_title( $id );
+
+			if ( '' !== trim( (string) $title ) ) {
+				return $title;
+			}
+		}
+
+		return '#' . (int) $id;
+	}
+
+	/**
+	 * When a media-library import has to stop starting new attachments, so the request ends
+	 * with a response instead of being killed by max_execution_time.
+	 *
+	 * A fatal at the time limit cannot be caught: it leaves the attachment being processed
+	 * half-imported (a row with no thumbnail), drops every attachment after it and never sends
+	 * the skipped-files report. Stopping early and returning the rest lets the caller send them
+	 * in a further request.
+	 *
+	 * Measured from the start of the request, not of this handler, because booting WordPress
+	 * already counts towards the limit. 80% leaves headroom for the response.
+	 *
+	 * @return float|null Unix timestamp, or null when there is no time limit to stay under.
+	 */
+	private static function media_library_import_deadline() {
+		$limit  = (int) ini_get( 'max_execution_time' );
+		$budget = $limit > 0 ? $limit * 0.8 : 0;
+
+		/**
+		 * Seconds a media-library import request may spend before it returns the attachments it
+		 * did not start as remaining_ids. 0 disables the budget.
+		 *
+		 * @param float $budget Default budget: 80% of max_execution_time, or 0 when unlimited.
+		 * @param int   $limit  The max_execution_time in effect.
+		 */
+		$budget = (float) apply_filters( 'ngg_media_library_import_time_budget', $budget, $limit );
+
+		if ( $budget <= 0 ) {
+			return null;
+		}
+
+		$started = isset( $_SERVER['REQUEST_TIME_FLOAT'] ) ? (float) $_SERVER['REQUEST_TIME_FLOAT'] : microtime( true );
+
+		return $started + $budget;
 	}
 
 	/**
@@ -1256,74 +1650,161 @@ class ImageREST {
 		$storage              = \Imagely\NGG\DataStorage\Manager::get_instance();
 		$retval['image_ids']  = [];
 
-		foreach ( $attachment_ids as $id ) {
+		$skipped = [];
+
+		$attachment_ids = array_values( $attachment_ids );
+		$deadline       = self::media_library_import_deadline();
+		$slowest        = 0.0;
+		$item_started   = null;
+
+		foreach ( $attachment_ids as $index => $id ) {
+			// Before every attachment after the first, check that one more as slow as the slowest
+			// so far still fits. The first always runs, so every request makes progress and a
+			// caller that sends the remaining ids back cannot loop.
+			$now = microtime( true );
+			if ( null !== $item_started ) {
+				$slowest = max( $slowest, $now - $item_started );
+
+				if ( null !== $deadline && $now + $slowest >= $deadline ) {
+					$retval['remaining_ids'] = array_map( 'intval', array_slice( $attachment_ids, $index ) );
+					break;
+				}
+			}
+			$item_started = $now;
+
 			try {
-				$abspath   = get_attached_file( $id );
+				// Each id is an object reference from the request, so it needs an object-level
+				// check of its own. check_edit_permission() authorized the *destination* - the
+				// gallery these bytes land in - and says nothing about the attachment they are
+				// read from, so without this a caller who may manage one gallery can read any
+				// file in the media library, including attachments on other users' private and
+				// draft posts, and have it republished at a public URL inside that gallery.
+				//
+				// Reported by id rather than by name: attachment_display_name() resolves the
+				// basename through get_attached_file(), which answers for an attachment this
+				// caller may not read, so naming the file here would leak the very thing the
+				// check just refused. The *reason* leaks nothing and is included, otherwise this
+				// reads to an admin as "those files are corrupt" rather than "those files are not
+				// yours" - a different support ticket and a different user action.
+				if ( ! Security::can_read_attachment( $id ) ) {
+					$skipped[] = sprintf(
+						/* translators: %d: attachment ID. */
+						__( '#%d (you do not have permission to import this file)', 'nggallery' ),
+						(int) $id
+					);
+					continue;
+				}
+
+				// Import the attached file: for a downscaled upload that is the smaller
+				// derivative, which keeps thumbnail generation within reach of a modest
+				// memory limit. The untouched original is promoted into the backup below.
+				$abspath = get_attached_file( $id );
+
+				// get_attached_file() returns false for an offloaded attachment or a bad id,
+				// and file_get_contents() raises an uncatchable ValueError on an empty path, so
+				// this has to be refused before the read. Collected and skipped rather than
+				// returned: one unresolvable attachment must not discard the ones already
+				// imported in this request, nor the post-loop cleanup.
+				if ( empty( $abspath ) || ! is_readable( $abspath ) ) {
+					$skipped[] = self::attachment_display_name( $id );
+					continue;
+				}
+
 				$file_data = file_get_contents( $abspath );
 
 				if ( empty( $file_data ) ) {
-					return new WP_REST_Response(
-						[
-							'error' => __( 'Image generation failed', 'nggallery' ),
-						],
-						500
-					);
+					$skipped[] = \Imagely\NGG\Display\I18N::mb_basename( $abspath );
+					continue;
 				}
-				$file_name  = \Imagely\NGG\Display\I18N::mb_basename( $abspath );
+				// Name the gallery file after the original so the '-scaled' suffix does not leak.
+				$file_name  = \Imagely\NGG\Display\I18N::mb_basename( Filesystem::get_attachment_original_abspath( $id ) );
 				$attachment = get_post( $id );
 				$image      = $storage->upload_image( $gallery_id, $file_name, $file_data );
 
 				if ( $image ) {
 					// Potentially import metadata from WordPress.
 					$image = $image_mapper->find( $image );
-					if ( ! empty( $attachment->post_excerpt ) ) {
-						$image->alttext = $attachment->post_excerpt;
-					}
-					if ( ! empty( $attachment->post_content ) ) {
-						$image->description = $attachment->post_content;
-					}
+
+					$storage->store_attachment_original_as_backup( $image, $id );
+					$image = $storage->apply_attachment_metadata( $image, $attachment );
 
 					$image = apply_filters( 'ngg_medialibrary_imported_image', $image, $attachment );
 					$image_mapper->save( $image );
 					$retval['image_ids'][] = $image->{$image->id_field};
 				} else {
-					return new WP_REST_Response(
-						[
-							'error' => __( 'Image generation failed', 'nggallery' ),
-						],
-						500
-					);
+					$skipped[] = $file_name;
 				}
-			} catch ( \RuntimeException $ex ) {
-				if ( $created_gallery ) {
-					$gallery_mapper->destroy( $gallery_id );
-				}
-				return new WP_REST_Response(
-					[
-						// The 500 is explicit here, so the risk is only a blank message in the
-						// body rather than a suppressed failure - but a bare
-						// E_EntityNotFoundException would still show the user nothing.
-						'error' => \Imagely\NGG\Util\Sanitization::exception_message(
-							$ex,
-							__( 'The image could not be imported.', 'nggallery' )
-						),
-					],
-					500
-				);
 			} catch ( \Exception $ex ) {
-				return new WP_REST_Response(
-					[
-						'error'         => __( 'An unexpected error occurred.', 'nggallery' ),
-						'error_details' => $ex->getMessage(),
-					],
-					500
+				// One attachment failing (disk-full, unreadable image, etc.) must not discard
+				// attachments already imported earlier in this same request, nor destroy a
+				// gallery this same request just created for them.
+				//
+				// Resolved through Sanitization::exception_message() rather than getMessage():
+				// E_EntityNotFoundException is an empty class thrown bare, so its message is ''
+				// and both the log line and the reported reason would otherwise say nothing.
+				$reason = \Imagely\NGG\Util\Sanitization::exception_message(
+					$ex,
+					__( 'The image could not be imported.', 'nggallery' )
+				);
+
+				error_log( 'NextGEN Gallery: could not import media library attachment #' . $id . ': ' . $reason ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+
+				// The reason travels with the filename, not just to the log, so the response can
+				// say why a file was dropped.
+				$skipped[] = sprintf(
+					/* translators: 1: image filename, 2: reason the image could not be imported */
+					__( '%1$s (%2$s)', 'nggallery' ),
+					self::attachment_display_name( $id ),
+					$reason
 				);
 			}
 		}
 
+		if ( empty( $retval['image_ids'] ) ) {
+			// Not when a row survived: import_image_file() keeps one whose files it could not
+			// remove, and destroying its gallery makes it unreachable from every admin screen
+			// while the files stay served.
+			if ( $created_gallery && ! $image_mapper->find_all_for_gallery( $gallery_id ) ) {
+				$gallery_mapper->destroy( $gallery_id );
+			}
+
+			// Names the files rather than answering a bare "Image generation failed": on an
+			// offloaded-media site get_attached_file() returns false for every id, so every one
+			// is refused before the read and this is the only response the admin sees.
+			$error = ! empty( $skipped )
+				? sprintf(
+					/* translators: %s: comma-separated list of files that could not be imported, each with its reason. */
+					__( 'No images were imported. These files could not be imported: %s.', 'nggallery' ),
+					implode( ', ', $skipped )
+				)
+				: __( 'Image generation failed', 'nggallery' );
+
+			$response = [
+				'error'         => $error,
+				'skipped_files' => array_map( 'esc_html', $skipped ),
+			];
+
+			// This request ran out of time after refusing what it did start, so the error
+			// covers only those: the caller still has these to send.
+			if ( isset( $retval['remaining_ids'] ) ) {
+				$response['remaining_ids'] = $retval['remaining_ids'];
+			}
+
+			return new WP_REST_Response( $response, 500 );
+		}
+
 		// If images were imported successfully, set the first one as preview if gallery has no preview
-		if ( ! empty( $retval['image_ids'] ) ) {
-			self::set_gallery_preview_if_empty( $gallery_id, $retval['image_ids'][0] );
+		self::set_gallery_preview_if_empty( $gallery_id, $retval['image_ids'][0] );
+
+		if ( ! empty( $skipped ) ) {
+			$retval['skipped_files'] = array_map( 'esc_html', $skipped );
+			$retval['warning']       = esc_html(
+				sprintf(
+					/* translators: %s: comma-separated list of file names that could not be imported. */
+					__( 'These files were skipped and could not be imported: %s.', 'nggallery' ),
+					implode( ', ', $skipped )
+				)
+			);
 		}
 
 		$retval['gallery_name'] = esc_html( $gallery_name );
@@ -1352,6 +1833,13 @@ class ImageREST {
 		if ( ! class_exists( 'DOMDocument' ) ) {
 			$retval['error'] = __( 'Please ask your hosting provider or system administrator to enable the PHP XML module which is required for image uploads', 'nggallery' );
 			return new WP_REST_Response( $retval, 500 );
+		}
+
+		// Refused before a gallery is created for it, so a refused archive leaves nothing behind.
+		$storage = \Imagely\NGG\DataStorage\Manager::get_instance();
+		if ( $storage->is_zip( true ) && ! self::can_upload_zips() ) {
+			$retval['error'] = self::zip_uploads_disabled_message();
+			return new WP_REST_Response( $retval, 403 );
 		}
 
 		if ( 0 === $gallery_id ) {
@@ -1403,12 +1891,25 @@ class ImageREST {
 					}
 					// check if thumb was generated correctly.
 					$thumb_path = $storage->get_image_abspath( $image_id, 'thumb' );
-					if ( ! file_exists( $thumb_path ) ) {
+					$full_path  = $storage->get_image_abspath( $image_id, 'full' );
+					if ( ! $thumb_path || ! file_exists( $thumb_path ) ) {
 						$retval['error'] = __( 'Thumbnail generation failed.', 'nggallery' );
 					}
-
-					// If gallery has no preview image, set this as the preview
-					self::set_gallery_preview_if_empty( $gallery_id, $image_id );
+					if ( ! empty( $retval['error'] ) && ( ! $full_path || ! file_exists( $full_path ) ) ) {
+						// Nothing usable is left - typically a WebP conversion plugin replaced the file
+						// right after the import. The upload is reported as failed, so it must not stay
+						// in the gallery as a ghost image the user then uploads a second time. A row
+						// whose full-size file is there stays (#711: a very large photo whose only
+						// failure was its thumbnail); its thumbnail can be regenerated.
+						self::discard_failed_upload( $image_id );
+						unset( $retval['image_ids'] );
+						if ( $created_gallery ) {
+							$gallery_mapper->destroy( $gallery_id );
+						}
+					} else {
+						// If gallery has no preview image, set this as the preview
+						self::set_gallery_preview_if_empty( $gallery_id, $image_id );
+					}
 				} else {
 					$retval['error'] = __( 'Image generation failed', 'nggallery' );
 				}
@@ -1425,7 +1926,9 @@ class ImageREST {
 			if ( $created_gallery ) {
 				$gallery_mapper->destroy( $gallery_id );
 			}
-		} catch ( \Exception $ex ) {
+		} catch ( \Throwable $ex ) {
+			// \Throwable, not \Exception: a PHP 8 TypeError from a damaged file's metadata otherwise
+			// escapes as a fatal with an empty body, and the uploader shows no reason.
 			// translators: %s is the error message.
 			$retval['error'] = sprintf( __( 'An unexpected error occurred: %s', 'nggallery' ), $ex->getMessage() );
 		}
@@ -1455,8 +1958,10 @@ class ImageREST {
 
 		if ( is_multisite() && ! is_main_site() ) {
 			$upload_dir       = wp_upload_dir();
-			$blog_upload_base = trailingslashit( wp_normalize_path( realpath( $upload_dir['basedir'] ) ?: $upload_dir['basedir'] ) );
-			$resolved_root    = wp_normalize_path( realpath( $root ) ?: $root );
+			$basedir_realpath = realpath( $upload_dir['basedir'] );
+			$blog_upload_base = trailingslashit( wp_normalize_path( $basedir_realpath ? $basedir_realpath : $upload_dir['basedir'] ) );
+			$root_realpath    = realpath( $root );
+			$resolved_root    = wp_normalize_path( $root_realpath ? $root_realpath : $root );
 			$normalized_root  = trailingslashit( $resolved_root );
 
 			if ( strpos( $normalized_root, $blog_upload_base ) !== 0 ) {
@@ -1545,6 +2050,17 @@ class ImageREST {
 				'relative_path' => $rel_file_path . DIRECTORY_SEPARATOR,
 			];
 		}
+
+		// dirlist() returns entries in readdir() order, which looks random on a large import root.
+		// Sort by name the way the legacy AJAX browser did (natcasesort): natural, case-insensitive.
+		// The cast matters: an all-digit folder name comes back from dirlist() as an int array key.
+		usort(
+			$directories,
+			static function ( $a, $b ) {
+				return strnatcasecmp( (string) $a['name'], (string) $b['name'] );
+			}
+		);
+
 		$retval['directories'] = $directories;
 		return new WP_REST_Response( $retval, 200 );
 	}
@@ -1560,6 +2076,17 @@ class ImageREST {
 		$folder        = stripslashes( $request->get_param( 'folder' ) );
 		$keep_location = $request->get_param( 'keep_location' ) === true || $request->get_param( 'keep_location' ) === 'on';
 		$gallery_title = $request->get_param( 'gallery_title', null );
+
+		// SECURITY: refuse stream-wrapper syntax ("://") on the raw folder parameter
+		// before path_join()/path_is_absolute() touch it. A value such as
+		// "phar:///path/to/image.png/x.php" makes the filesystem call open the named
+		// Phar archive; on PHP <= 7.4 opening a Phar unserialises its metadata object
+		// (object injection), while PHP 8.0+ defers that to an explicit getMetadata()
+		// call. An import folder is always a plain path under the import root, never a
+		// wrapper, so the value is refused regardless of PHP version.
+		if ( false !== strpos( str_replace( '\\', '/', (string) $folder ), '://' ) ) {
+			return new WP_REST_Response( [ 'error' => __( 'Invalid import folder.', 'nggallery' ) ], 400 );
+		}
 
 		if ( empty( $gallery_title ) ) {
 			$gallery_title = null;
@@ -1637,6 +2164,7 @@ class ImageREST {
 		}
 
 		$storage = \Imagely\NGG\DataStorage\Manager::get_instance();
+		$storage->reset_skipped_zip_entries();
 
 		try {
 			$retval = $storage->import_gallery_from_fs(
@@ -1659,9 +2187,83 @@ class ImageREST {
 				);
 			}
 
+			// Every file failing is a failed import, not a success with an empty gallery. The
+			// per-file catch in import_gallery_from_fs() means the exception that used to reach
+			// the handler below no longer does, so this array arrives truthy with no ids and the
+			// 200 at the end would report success. Mirrors the guard import_media_library() has.
+			if ( empty( $retval['image_ids'] ) ) {
+				$skipped = $storage->get_skipped_zip_entries();
+
+				// Only tear the galleries down when the per-image rollback left nothing behind.
+				// It deliberately keeps a row whose files it could not delete so the orphan stays
+				// visible in Manage Gallery, and that screen authorizes an image through its
+				// gallery - destroying the gallery would make such a row unreachable from every
+				// admin screen while its files stay web-served.
+				$image_mapper   = ImageMapper::get_instance();
+				$surviving_rows = [];
+
+				$created_gallery_ids = ! empty( $retval['created_gallery_ids'] )
+					? array_unique( array_map( 'intval', $retval['created_gallery_ids'] ) )
+					: array_filter( [ (int) ( $retval['gallery_id'] ?? 0 ) ] );
+
+				foreach ( $created_gallery_ids as $created_gallery_id ) {
+					if ( $image_mapper->find_all_for_gallery( $created_gallery_id ) ) {
+						$surviving_rows[] = $created_gallery_id;
+					}
+				}
+
+				if ( empty( $surviving_rows ) ) {
+					$gallery_mapper = \Imagely\NGG\DataMappers\Gallery::get_instance();
+
+					// Sweep only a directory this request actually created. An adopted one - the
+					// customer's own folder on a keep-in-place import, an FTP'd folder, or one
+					// left by a renamed gallery - holds files this import never put there.
+					$created_dir_ids = ! empty( $retval['created_gallery_dir_ids'] )
+						? array_map( 'intval', $retval['created_gallery_dir_ids'] )
+						: [];
+
+					foreach ( $created_gallery_ids as $created_gallery_id ) {
+						$gallery_mapper->destroy( $created_gallery_id, in_array( $created_gallery_id, $created_dir_ids, true ) );
+					}
+				}
+
+				return new WP_REST_Response(
+					[
+						'error'         => ! empty( $skipped )
+							? sprintf(
+								/* translators: %s: comma-separated list of file names that could not be imported. */
+								__( 'No images were imported. These files could not be imported: %s.', 'nggallery' ),
+								implode( ', ', $skipped )
+							)
+							: sprintf(
+								// translators: %s is the folder path.
+								__( 'No images were imported from the folder "%s".', 'nggallery' ),
+								$folder
+							),
+						'skipped_files' => array_map( 'esc_html', $skipped ),
+					],
+					500
+				);
+			}
+
 			// If folder imported successfully with images, set the first one as preview if gallery has no preview
-			if ( ! empty( $retval['gallery_id'] ) && ! empty( $retval['image_ids'] ) ) {
+			if ( ! empty( $retval['gallery_id'] ) ) {
 				self::set_gallery_preview_if_empty( $retval['gallery_id'], $retval['image_ids'][0] );
+			}
+
+			// import_gallery_from_fs() tolerates one file failing without aborting the rest, but
+			// unlike upload_zip() this endpoint never read back which files that was - the only
+			// trace was a WP_DEBUG log line. Surface it the same way upload_zip() does.
+			$skipped = $storage->get_skipped_zip_entries();
+			if ( ! empty( $skipped ) && is_array( $retval ) ) {
+				$retval['skipped_files'] = array_map( 'esc_html', $skipped );
+				$retval['warning']       = esc_html(
+					sprintf(
+						/* translators: %s: comma-separated list of file names that could not be imported. */
+						__( 'These files were skipped and could not be imported: %s.', 'nggallery' ),
+						implode( ', ', $skipped )
+					)
+				);
 			}
 		} catch ( \Exception $ex ) {
 			return new WP_REST_Response(
@@ -1684,10 +2286,84 @@ class ImageREST {
 	/**
 	 * Prepare image data for API response.
 	 *
+	 * Building the response touches the image on disk (live EXIF read, thumbnail URL that may
+	 * regenerate a missing thumbnail). One damaged image - a row whose file was replaced by
+	 * another plugin, a tag exif_read_data() returned as an array - must not take down the
+	 * whole gallery listing, or the gallery cannot be opened to find and remove that image.
+	 * A throw here returns the image from its database row alone, with an 'error' key.
+	 *
 	 * @param Image $image The image object to prepare for response.
 	 * @return array
 	 */
 	private static function prepare_image_for_response( $image ) {
+		try {
+			return self::build_image_response( $image );
+		} catch ( \Throwable $e ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			error_log( 'NextGEN Gallery: could not prepare image #' . (int) $image->pid . ' for the REST response: ' . $e->getMessage() );
+
+			return self::build_image_fallback_response( $image );
+		}
+	}
+
+	/**
+	 * The response for an image whose full response could not be built: the database row,
+	 * plus whatever URLs still resolve, flagged with an 'error' key so the admin app can mark
+	 * the image in place instead of failing to load the gallery.
+	 *
+	 * @param Image $image The image object.
+	 * @return array
+	 */
+	private static function build_image_fallback_response( $image ) {
+		$tags = [];
+		try {
+			$terms = wp_get_object_terms( $image->pid, 'ngg_tag', [ 'fields' => 'names' ] );
+			if ( is_array( $terms ) ) {
+				$tags = $terms;
+			}
+		} catch ( \Throwable $e ) {
+			$tags = [];
+		}
+
+		$storage = \Imagely\NGG\DataStorage\Manager::get_instance();
+		$urls    = [];
+		foreach ( [ 'thumb', 'full' ] as $size ) {
+			try {
+				$urls[ $size ] = (string) $storage->get_cache_busted_image_url( $image, $size );
+			} catch ( \Throwable $e ) {
+				$urls[ $size ] = '';
+			}
+		}
+
+		return [
+			'pid'            => $image->pid,
+			'filename'       => $image->filename,
+			'description'    => $image->description,
+			'alttext'        => $image->alttext,
+			'image_slug'     => $image->image_slug,
+			'galleryid'      => $image->galleryid,
+			'meta_data'      => is_array( $image->meta_data ) ? $image->meta_data : [],
+			'post_id'        => $image->post_id,
+			'imagedate'      => $image->imagedate,
+			'exclude'        => (bool) $image->exclude,
+			'sortorder'      => (int) $image->sortorder,
+			'tags'           => $tags,
+			'updated_at'     => $image->updated_at,
+			'extras_post_id' => $image->extras_post_id,
+			'pricelist_id'   => isset( $image->pricelist_id ) ? (int) $image->pricelist_id : 0,
+			'thumb_url'      => $urls['thumb'],
+			'image_url'      => $urls['full'],
+			'error'          => __( 'This image could not be read. Its file may be missing or damaged: re-upload or delete it.', 'nggallery' ),
+		];
+	}
+
+	/**
+	 * Build the API response for one image.
+	 *
+	 * @param Image $image The image object to prepare for response.
+	 * @return array
+	 */
+	private static function build_image_response( $image ) {
 		$tags = wp_get_object_terms( $image->pid, 'ngg_tag', [ 'fields' => 'names' ] );
 
 		// Enhance meta_data with live EXIF data if missing critical fields like Orientation
@@ -1730,6 +2406,62 @@ class ImageREST {
 			'thumb_url'      => $thumb_url ?? '',
 			'image_url'      => $image_url ?? '',
 		];
+	}
+
+	/**
+	 * Remove an image this request just imported but reports as failed: its files and its row.
+	 *
+	 * The ngg_delete_picture action fires first, as for any delete, because ngg_added_new_image already
+	 * ran for the image and listeners may have attached data to it. The import already made the
+	 * image the gallery's preview when the gallery had none, so that is handed back as well.
+	 *
+	 * @param int $image_id The image ID.
+	 * @return void
+	 */
+	private static function discard_failed_upload( $image_id ) {
+		global $wpdb;
+
+		$mapper = ImageMapper::get_instance();
+		$image  = $mapper->find( $image_id );
+		if ( ! $image ) {
+			return;
+		}
+		$gallery_id = (int) $image->galleryid;
+
+		do_action( 'ngg_delete_picture', $image_id, $image );
+
+		// delete_image() refuses a file outside the gallery directory and then leaves the row:
+		// drop the row regardless, the upload already failed.
+		if ( ! \Imagely\NGG\DataStorage\Manager::get_instance()->delete_image( $image ) ) {
+			$mapper->destroy( $image );
+		}
+
+		// Same hand-over delete_image() (the REST route) does for a removed preview image.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$was_preview = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT previewpic FROM {$wpdb->nggallery} WHERE gid = %d AND previewpic = %d",
+				$gallery_id,
+				$image_id
+			)
+		);
+		if ( $was_preview ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
+			$first_image_id = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT pid FROM {$wpdb->nggpictures} WHERE galleryid = %d ORDER BY sortorder ASC, pid ASC LIMIT 1",
+					$gallery_id
+				)
+			);
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->update(
+				$wpdb->nggallery,
+				[ 'previewpic' => $first_image_id ? (int) $first_image_id : 0 ],
+				[ 'gid' => $gallery_id ],
+				[ '%d' ],
+				[ '%d' ]
+			);
+		}
 	}
 
 	/**

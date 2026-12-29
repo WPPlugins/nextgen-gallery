@@ -249,7 +249,7 @@ class Onboarding_Wizard {
 				}
 				?>
 				<div class="nextgen-gallery-onboarding-close-and-exit">
-					<a href="<?php echo esc_url( admin_url( '/admin.php?page=imagely&tab=general' ) ); ?>"><?php esc_html_e( 'Close and Exit Wizard Without Saving', 'nextgen-gallery-gallery' ); ?></a>
+					<a href="<?php echo esc_url( admin_url( '/admin.php?page=imagely&tab=general' ) ); ?>"><?php esc_html_e( 'Close and Exit Wizard Without Saving', 'nggallery' ); ?></a>
 				</div>
 			</div>
 		</div>
@@ -306,9 +306,10 @@ class Onboarding_Wizard {
 		$all_plugins = get_plugins();
 		$plugins     = $this->get_recommended_plugins();
 		$plugin      = '';
-		$plus        = 'nextgen-gallery-plus/ngg-plus.php';
-		$pro         = 'nextgen-gallery-pro/nggallery-pro.php';
-		$starter     = 'nextgen-gallery-pro/ngg-starter.php';
+		$premium     = \Imagely\NGG\Util\LicenseHelper::get_product_basenames();
+		$plus        = $premium['plus'];
+		$pro         = $premium['pro'];
+		$starter     = $premium['starter'];
 		// Switch case to check pro, plus and starter plugins.
 		switch ( $recommended ) {
 			// if $recommended contains plus, then set $plugin to plus.
@@ -642,6 +643,9 @@ class Onboarding_Wizard {
 
 		$product = $verification_result['level'];
 
+		// Save the key before installing, so the premium plugin finds it as soon as it loads.
+		\Imagely\NGG\Util\LicenseHelper::store_license( $license_key, $verification_result );
+
 		// Check if the product is already active
 		$current_level = \Imagely\NGG\Util\LicenseHelper::get_license_type();
 		if ( $current_level === $product ) {
@@ -650,16 +654,11 @@ class Onboarding_Wizard {
 		}
 
 		// Check if the product is installed but not activated
-		$plugin_basenames = [
-			'pro'     => 'nextgen-gallery-pro/nggallery-pro.php',
-			'plus'    => 'nextgen-gallery-plus/nggallery-plus.php',
-			'starter' => 'nextgen-gallery-starter/nggallery-starter.php',
-		];
+		$plugin_basename = \Imagely\NGG\Util\LicenseHelper::get_installed_product_basename( $product );
 
-		if ( \Imagely\NGG\Util\LicenseHelper::is_product_installed( $product ) ) {
+		if ( false !== $plugin_basename ) {
 			// Plugin is installed but not active - just activate it
-			$plugin_basename = $plugin_basenames[ $product ];
-			$activate        = activate_plugin( $plugin_basename, false, false, true );
+			$activate = activate_plugin( $plugin_basename, false, false, true );
 
 			if ( is_wp_error( $activate ) ) {
 				wp_send_json_error( $activate->get_error_message() );

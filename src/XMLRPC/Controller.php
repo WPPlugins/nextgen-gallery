@@ -6,6 +6,8 @@ use Imagely\NGG\DataMappers\Album as AlbumMapper;
 use Imagely\NGG\DataMappers\Gallery as GalleryMapper;
 use Imagely\NGG\DataMappers\Image as ImageMapper;
 use Imagely\NGG\DataStorage\Manager as StorageManager;
+use Imagely\NGG\PrivateGalleries\ClientPage;
+use Imagely\NGG\REST\DataMappers\AlbumREST;
 use Imagely\NGG\Util\MassAssignment;
 use Imagely\NGG\Util\Security;
 
@@ -68,25 +70,13 @@ class Controller {
 
 		if ( $gallery ) {
 			/*
-			 * The "NextGEN Manage gallery" capability is required in every case (#932), and
-			 * ownership is never authorization on its own (#933): the stored author id
-			 * survives the capability being revoked, so without the outer gate an
-			 * ex-manager keeps write access to every gallery they ever created, and a
-			 * Subscriber who happens to own one gallery reaches the gallery/image write
-			 * methods through this endpoint.
-			 *
-			 * Past that gate, ownership decides whether the additional "NextGEN Manage
-			 * others gallery" capability is also needed. The author column is compared as
-			 * an integer because the mapper hands it back as a numeric string, and `===`
-			 * against an int id is false for every user.
+			 * The gallery-management capability is required in every case, and ownership is
+			 * never authorization on its own: the stored author id survives the capability
+			 * being revoked, so without the outer gate an ex-manager keeps write access to
+			 * every gallery they ever created, and a Subscriber who happens to own one
+			 * gallery reaches the gallery/image write methods through this endpoint.
 			 */
-			if ( ! Security::is_allowed( 'nextgen_edit_gallery' ) ) {
-				$retval = false;
-			} elseif ( Security::is_allowed( 'nextgen_edit_gallery_unowned' ) ) {
-				$retval = true;
-			} elseif ( (int) \get_current_user_id() === (int) $gallery->author ) {
-				$retval = true;
-			}
+			$retval = Security::can_manage_owned( $gallery->author, 'nextgen_edit_gallery' );
 
 			// Optionally, check if the user can upload to this gallery.
 			if ( $retval && $check_upload_capability ) {
@@ -442,6 +432,16 @@ class Controller {
 						);
 					}
 
+					// is_private and pageid go through the client page service, after the save.
+					$privacy = ClientPage::extract_assigned( $assignable );
+
+					if ( array_key_exists( 'pageid', $privacy ) ) {
+						$allowed = ClientPage::check_linked_page_change( $gallery, (int) $privacy['pageid'] );
+						if ( is_wp_error( $allowed ) ) {
+							return new \IXR_Error( 409, $allowed->get_error_message() );
+						}
+					}
+
 					foreach ( $assignable as $key => $value ) {
 						$gallery->$key = $value;
 					}
@@ -451,6 +451,13 @@ class Controller {
 					unset( $gallery->abspath );
 
 					$retval = $gallery->save();
+
+					if ( $retval && $privacy ) {
+						$applied = ClientPage::apply_assigned( $gallery, $privacy );
+						if ( is_wp_error( $applied ) ) {
+							$retval = new \IXR_Error( 403, $applied->get_error_message() );
+						}
+					}
 				} else {
 					$retval = new \IXR_Error( 403, "You don't have permission to modify this gallery" );
 				}
@@ -482,7 +489,7 @@ class Controller {
 				$retval = [];
 				foreach ( $mapper->find_all() as $gallery ) {
 					$this->_add_gallery_properties( $gallery );
-					$retval[ $gallery->{$gallery->id_field} ] = (array) $gallery;
+					$retval[ $gallery->{$gallery->id_field} ] = (array) ClientPage::without_secrets( $gallery );
 				}
 			} else {
 				$retval = new \IXR_Error( 401, __( 'Sorry, you must be able to manage galleries', 'nggallery' ) );
@@ -639,6 +646,15 @@ class Controller {
 		if ( $this->_login( $username, $password, $blog_id ) ) {
 			// Are we allowed?
 			if ( Security::is_allowed( 'nextgen_edit_album' ) ) {
+				// Album edit/delete additionally require object-level ownership, mirroring the REST
+				// controller. get_album() is the shared authorization point for ngg.editAlbum and
+				// ngg.deleteAlbum (both call it with $return_model = true), so narrowing it here
+				// closes both write paths at once. ngg.getAlbum (read) passes $return_model = false
+				// and keeps the capability-only gate. #1096.
+				if ( $return_model && ! AlbumREST::current_user_can_manage_album( $album_id ) ) {
+					return new \IXR_Error( 403, 'Sorry, you are not allowed to manage this album' );
+				}
+
 				$mapper = AlbumMapper::get_instance();
 				$album  = $mapper->find( $album_id, true );
 				if ( $album ) {
@@ -771,10 +787,15 @@ class Controller {
 
 		// Authenticate the user.
 		if ( $this->_login( $username, $password, $blog_id ) ) {
-			if ( current_user_can( 'edit_post', $post_ID ) ) {
-				$retval = StorageManager::get_instance()->set_post_thumbnail( $post_ID, $image_id );
-			} else {
+			// Both checks, matching nggPostThumbnail::ajax_set_post_thumbnail(). edit_post covers
+			// the post this is being set on; 'NextGEN Attach Interface' covers the other object in
+			// play, the NextGEN image, whose file this copies into the uploads tree and publishes
+			// at a public URL. The gallery behind that image is authorized in the sink itself.
+			if ( ! current_user_can( 'edit_post', $post_ID )
+				|| ! Security::is_allowed( 'NextGEN Attach Interface' ) ) {
 				$retval = new \IXR_Error( 403, 'Sorry but you need permission to do this' );
+			} else {
+				$retval = StorageManager::get_instance()->set_post_thumbnail( $post_ID, $image_id );
 			}
 		}
 

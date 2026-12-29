@@ -4,11 +4,11 @@
  */
 class A_Gallery_Display_Factory extends Mixin
 {
-    public function displayed_gallery($properties = array(), $mapper = false, $context = false)
+    public function displayed_gallery($properties = [], $mapper = false, $context = false)
     {
         return new C_Displayed_Gallery($properties, $mapper, $context);
     }
-    public function display_type($properties = array(), $mapper = false, $context = false)
+    public function display_type($properties = [], $mapper = false, $context = false)
     {
         return new \C_Display_Type($properties, $mapper, $context);
     }
@@ -40,8 +40,8 @@ class C_Display_Type extends C_DataMapper_Model
      *
      * @var array
      */
-    public $__settings = array();
-    public function define($properties = array(), $mapper = false, $context = false)
+    public $__settings = [];
+    public function define($properties = [], $mapper = false, $context = false)
     {
         parent::define($mapper, $properties, $context);
         $this->add_mixin('Mixin_Display_Type_Instance_Methods');
@@ -54,7 +54,7 @@ class C_Display_Type extends C_DataMapper_Model
      * @param FALSE|C_Display_Type_Mapper   $mapper
      * @param FALSE|string|array            $context
      */
-    public function initialize($properties = array(), $mapper = false, $context = false)
+    public function initialize($properties = [], $mapper = false, $context = false)
     {
         // If no mapper was specified, then get the mapper.
         if (!$mapper) {
@@ -143,7 +143,7 @@ class C_Display_Type_Controller extends C_MVC_Controller
      *
      * @var array
      */
-    protected static $_instances = array();
+    protected static $_instances = [];
     /**
      * Parent controller wrapper.
      *
@@ -254,7 +254,7 @@ class Mixin_Display_Type_Controller extends Mixin
     {
         return $this->object->parent_controller_wrapper->get_entity_statistics($entities, $named_size, $style_images);
     }
-    public function create_view($template, $params = array(), $context = null)
+    public function create_view($template, $params = [], $context = null)
     {
         if (isset($params['displayed_gallery'])) {
             if (isset($params['displayed_gallery']->display_settings)) {
@@ -284,7 +284,7 @@ class Mixin_Display_Type_Controller extends Mixin
     {
         return $this->object->parent_controller_wrapper->get_alternative_displayed_gallery($displayed_gallery);
     }
-    public function prepare_legacy_parameters($images, $displayed_gallery, $params = array())
+    public function prepare_legacy_parameters($images, $displayed_gallery, $params = [])
     {
         return $this->object->parent_controller_wrapper->prepare_legacy_parameters($images, $displayed_gallery, $params);
     }
@@ -303,7 +303,7 @@ class C_Display_Type_Mapper extends C_CustomPost_DataMapper_Driver
      *
      * @var array
      */
-    public static $_instances = array();
+    public static $_instances = [];
     public function define($context = false, $not_used = false)
     {
         $object_name = 'display_type';
@@ -466,7 +466,7 @@ class C_Displayed_Gallery extends C_DataMapper_Model
      *
      * @var array
      */
-    protected static $_random_image_ids_cache = array();
+    protected static $_random_image_ids_cache = [];
     /**
      * Defines the displayed gallery.
      *
@@ -475,7 +475,7 @@ class C_Displayed_Gallery extends C_DataMapper_Model
      * @param false|string|array                 $context   Optional context.
      * @return void
      */
-    public function define($properties = array(), $mapper = false, $context = false)
+    public function define($properties = [], $mapper = false, $context = false)
     {
         parent::define($mapper, $properties, $context);
         $this->add_mixin('Mixin_Displayed_Gallery_Instance_Methods');
@@ -489,7 +489,7 @@ class C_Displayed_Gallery extends C_DataMapper_Model
      * @param false|string|array                 $context   Optional context.
      * @return void
      */
-    public function initialize($properties = array(), $mapper = false, $context = false)
+    public function initialize($properties = [], $mapper = false, $context = false)
     {
         if (!$mapper) {
             $mapper = $this->get_registry()->get_utility($this->_mapper_interface);
@@ -778,14 +778,13 @@ class C_Displayed_Gallery extends C_DataMapper_Model
         }
         $results = $mapper->run_query();
         // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
-        if (!is_admin() && in_array('image', $source_obj->returns)) {
+        if (\Imagely\NGG\Display\I18N::should_translate_entity_text() && in_array('image', $source_obj->returns)) {
             foreach ($results as $entity) {
-                if (!empty($entity->description)) {
-                    $entity->description = \Imagely\NGG\Display\I18N::translate($entity->description, 'pic_' . $entity->pid . '_description');
-                }
-                if (!empty($entity->alttext)) {
-                    $entity->alttext = \Imagely\NGG\Display\I18N::translate($entity->alttext, 'pic_' . $entity->pid . '_alttext');
-                }
+                // Kept in step with \Imagely\NGG\DataTypes\DisplayedGallery::_get_image_entities():
+                // the translation is recorded so a later save of the same row writes the stored
+                // text rather than the translation (GH issue #1264).
+                \Imagely\NGG\Display\I18N::translate_entity_field($entity, 'description', 'pic_' . $entity->pid . '_description');
+                \Imagely\NGG\Display\I18N::translate_entity_field($entity, 'alttext', 'pic_' . $entity->pid . '_alttext');
             }
         }
         return $results;
@@ -920,7 +919,7 @@ class C_Displayed_Gallery extends C_DataMapper_Model
      * @param int   $offset
      * @return array
      */
-    public function _entities_to_galleries_and_albums($entity_ids, $id_only = false, $exclusions = array(), $limit = false, $offset = false)
+    public function _entities_to_galleries_and_albums($entity_ids, $id_only = false, $exclusions = [], $limit = false, $offset = false)
     {
         $retval = [];
         $gallery_ids = [];
@@ -1400,7 +1399,7 @@ class C_Displayed_Gallery_Mapper extends C_CustomPost_DataMapper_Driver
      *
      * @var array
      */
-    public static $_instances = array();
+    public static $_instances = [];
     public function define($context = false, $not_used = false)
     {
         parent::define('displayed_gallery', [$context, 'displayed_gallery', 'display_gallery']);
@@ -1487,13 +1486,13 @@ class C_Displayed_Gallery_Source_Manager
      *
      * @var array
      */
-    private $_sources = array();
+    private $_sources = [];
     /**
      * Registered entity types.
      *
      * @var array
      */
-    private $_entity_types = array();
+    private $_entity_types = [];
     /**
      * Whether defaults have been registered.
      *
@@ -1852,13 +1851,13 @@ class C_Gallery_Storage extends C_Component
      *
      * @var array
      */
-    public static $_instances = array();
+    public static $_instances = [];
     /**
      * Gallery absolute path cache.
      *
      * @var array
      */
-    public static $gallery_abspath_cache = array();
+    public static $gallery_abspath_cache = [];
     /**
      * Image mapper instance.
      *
@@ -1897,7 +1896,7 @@ class C_Gallery_Storage extends C_Component
      */
     public function __call($method, $args)
     {
-        if (preg_match('/^get_(\\w+)_(abspath|url|dimensions|html|size_params)$/', $method, $match)) {
+        if (preg_match('/^get_(\w+)_(abspath|url|dimensions|html|size_params)$/', $method, $match)) {
             if (isset($match[1]) && isset($match[2]) && !$this->has_method($method)) {
                 $method = 'get_image_' . $match[2];
                 $args[] = $match[1];
@@ -2004,31 +2003,15 @@ class C_Gallery_Storage extends C_Component
      */
     public function set_post_thumbnail($postId, $image, $only_create_attachment = false)
     {
-        $retval = false;
-        // Get the post ID
-        if (is_object($postId)) {
-            $post = $postId;
-            $postId = isset($post->ID) ? $post->ID : $post->post_id;
-        }
-        // Get the image
-        if (is_int($image)) {
-            $imageId = $image;
-            $mapper = C_Image_Mapper::get_instance();
-            $image = $mapper->find($imageId);
-        }
-        if ($image && $postId) {
-            $attachment_id = $this->object->is_in_media_library($image->pid);
-            if ($attachment_id === false) {
-                $attachment_id = $this->object->copy_to_media_library($image);
-            }
-            if ($attachment_id) {
-                if (!$only_create_attachment) {
-                    set_post_thumbnail($postId, $attachment_id);
-                }
-                $retval = $attachment_id;
-            }
-        }
-        return $retval;
+        // Delegates rather than reimplementing. This used to be a standalone copy of
+        // Manager::set_post_thumbnail(), reaching is_in_media_library()/copy_to_media_library()
+        // through the POPE adapter, so it copied a NextGEN image into the uploads tree and
+        // published it at a public URL with no capability or ownership test. Hardening the real
+        // sink did nothing for it, which defeated the point of putting the check in the sink.
+        //
+        // This shim is @deprecated and exists for third-party code that still calls
+        // C_Gallery_Storage; that code must not be a way around the gate.
+        return \Imagely\NGG\DataStorage\Manager::get_instance()->set_post_thumbnail($postId, $image, $only_create_attachment);
     }
     public function convert_slashes($path)
     {
@@ -2069,7 +2052,7 @@ class C_Gallery_Storage extends C_Component
         $dirname = preg_replace("#\\x{00a0}#siu", ' ', $dirname);
         $dirname = str_replace($special_chars, '', $dirname);
         $dirname = str_replace(['%20', '+'], '-', $dirname);
-        $dirname = preg_replace('/[\\r\\n\\t -]+/', '-', $dirname);
+        $dirname = preg_replace('/[\r\n\t -]+/', '-', $dirname);
         $dirname = trim($dirname, '.-_');
         return $dirname;
     }
@@ -2107,7 +2090,7 @@ class C_Gallery_Storage extends C_Component
      * @param array  $params
      * @return null|object
      */
-    public function generate_image_clone($image_path, $clone_path, $params)
+    public function generate_image_clone($image_path, $clone_path, $params, $image = null)
     {
         $crop = isset($params['crop']) ? $params['crop'] : null;
         $watermark = isset($params['watermark']) ? $params['watermark'] : null;
@@ -2222,7 +2205,8 @@ class C_Gallery_Storage extends C_Component
                     $watermark_setting_keys = ['wmFont', 'wmType', 'wmPos', 'wmXpos', 'wmYpos', 'wmPath', 'wmText', 'wmOpaque', 'wmFont', 'wmSize', 'wmColor'];
                     foreach ($watermark_setting_keys as $watermark_key) {
                         if (!isset($params[$watermark_key])) {
-                            $params[$watermark_key] = $settings[$watermark_key];
+                            // A key the settings row never stored reads as null, as it always did, without the PHP 8 warning.
+                            $params[$watermark_key] = $settings[$watermark_key] ?? null;
                         }
                     }
                     // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
@@ -2233,13 +2217,22 @@ class C_Gallery_Storage extends C_Component
                     }
                 }
                 $watermark = strval($watermark);
+                $watermarked = null;
                 if ('image' === $watermark) {
                     $thumbnail->watermarkImgPath = $params['wmPath'];
-                    $thumbnail->watermarkImage($params['wmPos'], $params['wmXpos'], $params['wmYpos']);
+                    $watermarked = $thumbnail->watermarkImage($params['wmPos'], $params['wmXpos'], $params['wmYpos']);
                 } elseif ('text' === $watermark) {
                     $thumbnail->watermarkText = $params['wmText'];
                     $thumbnail->watermarkCreateText($params['wmColor'], $params['wmFont'], $params['wmSize'], $params['wmOpaque']);
-                    $thumbnail->watermarkImage($params['wmPos'], $params['wmXpos'], $params['wmYpos']);
+                    $watermarked = $thumbnail->watermarkImage($params['wmPos'], $params['wmXpos'], $params['wmYpos']);
+                }
+                // A caller that exists to watermark (Set Watermark, #1104) must not get a
+                // "success" for an image saved without one: a refused, unreachable or
+                // non-PNG watermark (#1084) stops here, before anything is written. Other
+                // callers (front-end sizes) keep rendering the image unwatermarked.
+                if (false === $watermarked && !empty($params['watermark_required'])) {
+                    $thumbnail->destruct();
+                    return null;
                 }
                 // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
                 if ($rotation && in_array(abs($rotation), [90, 180, 270])) {
@@ -2262,10 +2255,14 @@ class C_Gallery_Storage extends C_Component
                     $thumbnail->format = strtoupper($format_list[$clone_format]);
                 }
                 $thumbnail = apply_filters('ngg_before_save_thumbnail', $thumbnail);
-                // Always retrieve metadata from the backup when possible
-                $backup_path = $image_path . '_backup';
+                // Always retrieve metadata from the backup when possible. Since #1107 the original
+                // is no longer a sibling of the served file, so it is only locatable when the
+                // caller passed the image entity; the sibling check remains for a path-only call
+                // and for an original the migration has not moved yet. Kept in step with
+                // \Imagely\NGG\DataStorage\Manager::generate_image_clone().
+                $backup_path = $image ? \Imagely\NGG\DataStorage\Manager::get_instance()->resolve_backup_abspath($image) : $image_path . '_backup';
                 // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-                $exif_abspath = @file_exists($backup_path) ? $backup_path : $image_path;
+                $exif_abspath = $backup_path && @file_exists($backup_path) ? $backup_path : $image_path;
                 // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
                 $exif_iptc = @\Imagely\NGG\DataStorage\EXIFWriter::read_metadata($exif_abspath);
                 $thumbnail->save($destpath, $quality);
@@ -2291,6 +2288,33 @@ class C_Gallery_Storage extends C_Component
             $retval = ['width' => $result['width'], 'height' => $result['height'], 'real_width' => $result['real_width'], 'real_height' => $result['real_height']];
         }
         return $retval;
+    }
+    /**
+     * Whether ImageMagick can decode a format, e.g. 'JPEG' or 'WEBP'.
+     *
+     * @param string $format Imagick format name.
+     * @return bool
+     */
+    public static function imagick_supports_format($format)
+    {
+        static $supported = array();
+        $format = strtoupper((string) $format);
+        if (isset($supported[$format])) {
+            return $supported[$format];
+        }
+        $supported[$format] = false;
+        if (extension_loaded('imagick') && class_exists('Imagick')) {
+            try {
+                $imagick = new Imagick();
+                $supported[$format] = !empty($imagick->queryFormats($format));
+                $imagick->clear();
+                $imagick->destroy();
+            } catch (Exception $e) {
+                // ImageMagick error, assume the format is unsupported
+                error_log('NextGEN Gallery: ImageMagick ' . $format . ' support check failed: ' . $e->getMessage());
+            }
+        }
+        return $supported[$format];
     }
     /**
      * Returns an array of properties of a resulting clone image if and when generated
@@ -2398,49 +2422,103 @@ class C_Gallery_Storage extends C_Component
                 // Something went wrong...
                 return null;
             }
-            // We now need to estimate the 'quality' or level of compression applied to the original JPEG: *IF* the
+            // We now need to estimate the 'quality' or level of compression applied to the lossy original: *IF* the
             // original image has a quality lower than the $quality parameter we will end up generating a new image
             // that is MUCH larger than the original. 'Quality' as an EXIF or IPTC property is quite unreliable
             // and not all software honors or treats it the same way. This calculation is simple: just compare the size
             // that our image could become to what it currently is. '3' is important here as JPEG uses 3 bytes per pixel.
             //
             // First we attempt to use ImageMagick if we can; it has a more robust method of calculation.
-            if (!empty($dimensions['mime']) && $dimensions['mime'] == 'image/jpeg') {
+            $source_mime = empty($dimensions['mime']) ? '' : $dimensions['mime'];
+            $quality_estimated = false;
+            if (in_array($source_mime, array('image/jpeg', 'image/webp'), true)) {
+                $imagick_format = 'JPEG';
                 $possible_quality = null;
-                $try_image_magick = true;
-                if (defined('NGG_DISABLE_IMAGICK') && NGG_DISABLE_IMAGICK || function_exists('is_wpe') && ($dimensions[0] >= 8000 || $dimensions[1] >= 8000)) {
+                // JPEG only, as in Manager: ImageMagick reports 0 for every WebP, so probing one
+                // decodes the original for nothing. WebP takes the assumed ceiling. See #1044.
+                $try_image_magick = 'image/jpeg' === $source_mime;
+                if (defined('NGG_DISABLE_IMAGICK') && NGG_DISABLE_IMAGICK || function_exists('is_wpe') && ($dimensions[0] >= 8000 || $dimensions[1] >= 8000) || !apply_filters('ngg_use_imagick_for_quality', true)) {
+                    $try_image_magick = false;
+                }
+                // Without this probe a host whose ImageMagick has no delegate for the source format
+                // throws and logs once per clone. The Manager copy has carried it since #994.
+                if ($try_image_magick && extension_loaded('imagick') && class_exists('Imagick') && !self::imagick_supports_format($imagick_format)) {
                     $try_image_magick = false;
                 }
                 if ($try_image_magick && extension_loaded('imagick') && class_exists('Imagick')) {
-                    try {
-                        $img = new Imagick($image_path);
-                        if (method_exists($img, 'getImageCompressionQuality')) {
-                            $possible_quality = $img->getImageCompressionQuality();
+                    // One decode per file per request, as in Manager. See #1044.
+                    static $quality_reads = [];
+                    // PHP caches stat results, and writing an image does not clear them, so the key would
+                    // not change after an in-place rewrite without this.
+                    clearstatcache(true, $image_path);
+                    $read_key = $image_path . '|' . (string) @filemtime($image_path) . '|' . (string) @filesize($image_path);
+                    // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+                    if (array_key_exists($read_key, $quality_reads)) {
+                        $possible_quality = $quality_reads[$read_key];
+                        $try_image_magick = null !== $possible_quality;
+                    } else {
+                        try {
+                            $img = new Imagick($image_path);
+                            if (method_exists($img, 'getImageCompressionQuality')) {
+                                $possible_quality = $img->getImageCompressionQuality();
+                            }
+                            // Clean up the Imagick object
+                            if (isset($img)) {
+                                $img->clear();
+                                $img->destroy();
+                            }
+                            $quality_reads[$read_key] = $possible_quality;
+                        } catch (ImagickException $e) {
+                            // ImageMagick doesn't support this image format, fall back to GD calculation
+                            error_log('NextGEN Gallery: ImageMagick ' . $imagick_format . ' support not available, falling back to GD: ' . $e->getMessage());
+                            $try_image_magick = false;
+                            $quality_reads[$read_key] = null;
+                        } catch (Exception $e) {
+                            // Any other ImageMagick error, fall back to GD calculation
+                            error_log('NextGEN Gallery: ImageMagick error, falling back to GD: ' . $e->getMessage());
+                            $try_image_magick = false;
+                            $quality_reads[$read_key] = null;
                         }
-                        // Clean up the Imagick object
-                        if (isset($img)) {
-                            $img->clear();
-                            $img->destroy();
-                        }
-                    } catch (ImagickException $e) {
-                        // ImageMagick doesn't support this image format, fall back to GD calculation
-                        error_log('NextGEN Gallery: ImageMagick JPEG support not available, falling back to GD: ' . $e->getMessage());
-                        $try_image_magick = false;
-                    } catch (Exception $e) {
-                        // Any other ImageMagick error, fall back to GD calculation
-                        error_log('NextGEN Gallery: ImageMagick error, falling back to GD: ' . $e->getMessage());
-                        $try_image_magick = false;
                     }
                 }
                 // ImageMagick wasn't available or quality is zero so we guess it from the dimensions and filesize
                 if (null === $possible_quality || 0 === $possible_quality) {
-                    $filesize = filesize($image_path);
-                    $possible_quality = 101 - $width * $height * 3 / $filesize;
+                    if ('image/webp' === $source_mime) {
+                        // Bytes-per-pixel is a JPEG heuristic and says nothing about WebP. See #1044.
+                        $possible_quality = null;
+                    } else {
+                        $filesize = filesize($image_path);
+                        $possible_quality = 101 - $width * $height * 3 / $filesize;
+                        $possible_quality = (int) $possible_quality;
+                        // An estimate at or below zero isn't a meaningful quality signal; keeping it
+                        // would reach ImageJpeg() negative and raise a PHP 8 ValueError. See #862.
+                        $possible_quality = $possible_quality <= 0 ? null : min(100, $possible_quality);
+                    }
                 }
+                // Same seam as Manager::calculate_image_clone_result(). See #1044.
+                $possible_quality = apply_filters('ngg_source_image_quality', $possible_quality, $image_path, $source_mime);
+                if (null !== $possible_quality) {
+                    $possible_quality = (int) $possible_quality;
+                    $possible_quality = $possible_quality >= 1 && $possible_quality <= 100 ? $possible_quality : null;
+                }
+                $quality_estimated = null !== $possible_quality;
                 if ($possible_quality !== null && $possible_quality < $quality) {
                     $quality = $possible_quality;
                 }
+                // Same WebP ceiling as Manager::calculate_image_clone_result(). See #1044.
             }
+            // Ceiling follows the format being written, as in Manager. See #1044.
+            $writes_webp = null !== $clone_format && isset($format_list[$clone_format]) ? 'webp' === strtolower((string) $format_list[$clone_format]) : 'image/webp' === $source_mime;
+            // A reading only speaks for the codec it came from: a JPEG estimated at 95 says
+            // nothing about the WebP being written from it, so a conversion takes the ceiling
+            // even though the estimate succeeded. Only a WebP read as a WebP overrides it.
+            if ($writes_webp && (!$quality_estimated || 'image/webp' !== $source_mime)) {
+                $ceiling = (int) apply_filters('ngg_webp_assumed_source_quality', 80);
+                $ceiling = $ceiling >= 1 && $ceiling <= 100 ? $ceiling : 80;
+                $quality = min(null === $quality ? 100 : (int) $quality, $ceiling);
+            }
+            // Same key the Manager copy sets, so both return the same shape. See #1044.
+            $result['quality_estimated'] = $quality_estimated;
             $result['clone_path'] = $clone_path;
             $result['clone_directory'] = $clone_dir;
             $result['clone_suffix'] = $clone_suffix;
@@ -2568,13 +2646,24 @@ class C_Gallery_Storage extends C_Component
     public function generate_resized_image($image, $save = true)
     {
         $image_abspath = $this->object->get_image_abspath($image, 'full');
-        $generated = $this->object->generate_image_clone($image_abspath, $image_abspath, $this->object->get_image_size_params($image, 'full'));
+        $params = $this->object->get_image_size_params($image, 'full');
+        // Re-encoding at unchanged dimensions only costs JPEG quality, so leave the file untouched.
+        $storage_manager = \Imagely\NGG\DataStorage\Manager::get_instance();
+        if (!$storage_manager->is_resize_needed($image_abspath, $params)) {
+            $storage_manager->sync_unresized_image_metadata($image_abspath, $image);
+            if ($save) {
+                $this->object->update_image_dimension_metadata($image, $image_abspath);
+            }
+            return true;
+        }
+        $generated = $this->object->generate_image_clone($image_abspath, $image_abspath, $params, $image);
         if ($generated && $save) {
             $this->object->update_image_dimension_metadata($image, $image_abspath);
         }
         if ($generated) {
             $generated->destruct();
         }
+        return (bool) $generated;
     }
     public function update_image_dimension_metadata($image, $image_abspath)
     {
@@ -2596,8 +2685,8 @@ class C_Gallery_Storage extends C_Component
      * Note: This only handles single-dimension rotation; at the time this method was written there are no known
      * camera manufacturers that both rotate and flip images.
      *
-     * @param $image
-     * @param bool  $save
+     * @param int|object $image
+     * @param bool       $save
      */
     public function correct_exif_rotation($image, $save = true)
     {
@@ -2623,7 +2712,7 @@ class C_Gallery_Storage extends C_Component
             $degree = 270;
         }
         $parameters = ['rotation' => $degree];
-        $generated = $this->object->generate_image_clone($image_abspath, $image_abspath, $this->object->get_image_size_params($image, 'full', $parameters), $parameters);
+        $generated = $this->object->generate_image_clone($image_abspath, $image_abspath, $this->object->get_image_size_params($image, 'full', $parameters), $image);
         if ($generated && $save) {
             $this->object->update_image_dimension_metadata($image, $image_abspath);
         }
@@ -2809,11 +2898,17 @@ class C_Gallery_Storage extends C_Component
                     case 'full':
                         $retval = path_join($gallery_path, $image->filename);
                         break;
+                    // Originals live under their own root outside the web-served gallery
+                    // directory, so the containment base for this size is that root. Kept in step
+                    // with \Imagely\NGG\DataStorage\Manager::get_computed_image_abspath().
                     case 'backup':
-                        $retval = path_join($gallery_path, $image->filename . '_backup');
+                        $ngg_storage_manager = \Imagely\NGG\DataStorage\Manager::get_instance();
+                        $retval = $ngg_storage_manager->resolve_backup_abspath($image);
                         // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-                        if (!@file_exists($retval)) {
+                        if (empty($retval) || !@file_exists($retval)) {
                             $retval = path_join($gallery_path, $image->filename);
+                        } elseif ($ngg_storage_manager->is_path_within_originals_root($retval)) {
+                            $containment_base = $ngg_storage_manager->get_originals_abspath($image->galleryid);
                         }
                         break;
                     case 'thumbnail':
@@ -2882,7 +2977,14 @@ class C_Gallery_Storage extends C_Component
                 // refused row renders as a blank slot with nothing for support to search for.
                 // Through Manager::log_path_refusal() - every occurrence under WP_DEBUG, at most one
                 // line per hour without it, because this runs once per image per request.
-                if ($retval && !\Imagely\NGG\DataStorage\Manager::get_instance()->is_path_within_gallery_dir($gallery_path, $retval)) {
+                // An original resolved into the originals root is legitimately outside the gallery
+                // directory; $containment_base was set to that root in case 'backup' above, and the
+                // generic contain_path() check below enforces it. Kept in step with
+                // \Imagely\NGG\DataStorage\Manager::get_computed_image_abspath() - without this
+                // the twin refuses every relocated original and returns null, which breaks
+                // C_Gallery_Storage::recover_image() and logs a false refusal on every render.
+                $outside_gallery_dir_allowed = 'backup' === $size && $containment_base !== $gallery_path;
+                if ($retval && !$outside_gallery_dir_allowed && !\Imagely\NGG\DataStorage\Manager::get_instance()->is_path_within_gallery_dir($gallery_path, $retval)) {
                     \Imagely\NGG\DataStorage\Manager::get_instance()->log_path_refusal(sprintf('NextGEN Gallery: refused stored path for image #%s (gallery #%s, size "%s") - %s does not resolve inside the gallery directory (%s)', isset($image->pid) ? $image->pid : '?', isset($image->galleryid) ? $image->galleryid : '?', $size, $retval, $gallery_path), \Imagely\NGG\DataStorage\Manager::REFUSAL_STORED_PATH);
                     $retval = null;
                 }
@@ -2984,7 +3086,7 @@ class C_Gallery_Storage extends C_Component
      * @param array      $attributes (optional)
      * @return string
      */
-    public function get_image_html($image, $size = 'full', $attributes = array())
+    public function get_image_html($image, $size = 'full', $attributes = [])
     {
         $retval = '';
         if (is_numeric($image)) {
@@ -3037,6 +3139,15 @@ class C_Gallery_Storage extends C_Component
      */
     public function _get_computed_image_url($image, $size = 'full')
     {
+        // Originals are not web-addressable, by design (#1107). This copy is the one POPE
+        // registers, so it is what Pro and third-party code reach through
+        // Mixin_GalleryStorage_Base_Getters::get_image_url() - and unlike the namespaced copy the
+        // path here resolves to a real file, so without this guard the returned URL would carry
+        // the keyed path segment that protects every original on the site. Kept in step with
+        // \Imagely\NGG\DataStorage\Manager::get_computed_image_url().
+        if ('backup' === \Imagely\NGG\DataStorage\Manager::get_instance()->normalize_image_size_name($size)) {
+            return null;
+        }
         $retval = null;
         $dynthumbs = C_Dynamic_Thumbnails_Manager::get_instance();
         // Get the image abspath
@@ -3111,7 +3222,7 @@ class C_Gallery_Storage extends C_Component
         }
         return $retval;
     }
-    public function get_image_size_params($image, $size, $params = array(), $skip_defaults = false)
+    public function get_image_size_params($image, $size, $params = [], $skip_defaults = false)
     {
         // Get the image entity
         if (is_numeric($image)) {
@@ -3317,6 +3428,9 @@ class C_Gallery_Storage extends C_Component
                 $this->object->_delete_gallery_directory($file->getPathname());
             }
         }
+        // Our own deny rule and index stub: the image-only allow-list above cannot remove them, and
+        // they would keep the directory alive after the gallery is gone.
+        \Imagely\NGG\DataStorage\Manager::get_instance()->remove_directory_guard($abspath);
         // DO NOT remove directories that still have files in them. Note: '.' and '..' are included with getSize()
         $empty = true;
         foreach ($iterator as $file) {
@@ -3336,7 +3450,9 @@ class C_Gallery_Storage extends C_Component
      *
      * @param C_Image[]|int[] $images
      * @param C_Gallery|int   $dst_gallery
-     * @return int[]
+     * @return int[] New image id, keyed by the id of the source image that produced it, matching
+     *               the modern Manager's copy_images(). A source that failed to copy is absent as
+     *               a key, so callers must check by source id rather than by position.
      */
     public function copy_images($images, $dst_gallery)
     {
@@ -3387,8 +3503,9 @@ class C_Gallery_Storage extends C_Component
                             @copy($old_abspath, $new_abspath);
                         }
                     }
-                    // Mark as done
-                    $retval[] = $new_image_id;
+                    // Mark as done. Keyed by the source id so a caller can tell which
+                    // specific images copied without relying on position.
+                    $retval[$image->pid] = $new_image_id;
                 }
             }
         }
@@ -3403,10 +3520,17 @@ class C_Gallery_Storage extends C_Component
      */
     public function move_images($images, $gallery)
     {
+        // POPE sets $this->object = $this and nothing overrides copy_images(), so this resolves
+        // to this class's own copy above, not the modern Manager's. Both are keyed by source
+        // image id: a source that isn't a key here failed to copy, and deleting it now would
+        // lose the photo with no copy anywhere.
         $retval = $this->object->copy_images($images, $gallery);
         if ($images) {
-            foreach ($images as $image_id) {
-                $this->object->delete_image($image_id);
+            foreach ($images as $image) {
+                $pid = is_numeric($image) ? $image : $image->pid;
+                if (isset($retval[$pid])) {
+                    $this->object->delete_image($image);
+                }
             }
         }
         return $retval;
@@ -3465,11 +3589,17 @@ class C_Gallery_Storage extends C_Component
             $image_id = $image->{$image->id_field};
             $storage_manager = \Imagely\NGG\DataStorage\Manager::get_instance();
             // Bound with this (legacy) layer's own gallery abspath so the boundary and the target
-            // path (also from this layer) are computed consistently. When it cannot be resolved
-            // (e.g. the gallery row is gone), skip the unlinks but still let the record be removed,
+            // path (also from this layer) are computed consistently, then put that directory through
+            // the same server-side test the modern route uses: the `path` column is writable, so a
+            // boundary taken straight from it asserts nothing about where the unlinks land (#1085).
+            // When it cannot be resolved (e.g. the gallery row is gone) or is not a directory
+            // NextGEN may delete files in, skip the unlinks but still let the record be removed,
             // rather than leaving an orphaned image permanently undeletable.
-            $gallery_abspath = $this->object->get_gallery_abspath($image->galleryid);
-            $bounded_deletable = !empty($gallery_abspath);
+            $gallery_abspath = $storage_manager->get_deletion_boundary($this->object->get_gallery_abspath($image->galleryid), $image->galleryid);
+            $bounded_deletable = '' !== $gallery_abspath;
+            // Resolved once for every size of this image, not per size - the same fixed query count
+            // the modern Manager::delete_image() keeps.
+            $other_dirs = $bounded_deletable ? $storage_manager->get_other_gallery_directories($image->galleryid) : null;
             // Delete only a particular image size
             if ($size) {
                 $abspath = $this->object->get_image_abspath($image, $size);
@@ -3477,7 +3607,7 @@ class C_Gallery_Storage extends C_Component
                 // unlink but still update metadata. A path that resolves outside the gallery directory
                 // is refused, and only image-type files are ever removed.
                 if ($bounded_deletable && !empty($abspath)) {
-                    if (!$storage_manager->is_deletion_path_allowed($gallery_abspath, $abspath)) {
+                    if (!$storage_manager->is_deletion_path_allowed($gallery_abspath, $abspath, $storage_manager->get_originals_abspath($image->galleryid)) || $storage_manager->path_is_inside_another_gallery($abspath, $image->galleryid, $gallery_abspath, $other_dirs)) {
                         return false;
                     }
                     do_action('ngg_delete_image', $image_id, $size);
@@ -3504,7 +3634,7 @@ class C_Gallery_Storage extends C_Component
                         if (empty($image_abspath)) {
                             continue;
                         }
-                        if (!$storage_manager->is_deletion_path_allowed($gallery_abspath, $image_abspath)) {
+                        if (!$storage_manager->is_deletion_path_allowed($gallery_abspath, $image_abspath, $storage_manager->get_originals_abspath($image->galleryid)) || $storage_manager->path_is_inside_another_gallery($image_abspath, $image->galleryid, $gallery_abspath, $other_dirs)) {
                             return false;
                         }
                         if (!$storage_manager->is_removable_image_path($image_abspath)) {
@@ -3562,7 +3692,7 @@ class C_Gallery_Storage extends C_Component
                             if ($named_size === 'thumbnail') {
                                 unset($image->meta_data[$named_size]['crop_frame']);
                             }
-                            $thumbnail = $this->object->generate_image_clone($full_abspath, $this->object->get_image_abspath($image, $named_size), $this->object->get_image_size_params($image, $named_size));
+                            $thumbnail = $this->object->generate_image_clone($full_abspath, $this->object->get_image_abspath($image, $named_size), $this->object->get_image_size_params($image, $named_size), $image);
                             if ($thumbnail) {
                                 $thumbnail->destruct();
                             }
@@ -3584,42 +3714,12 @@ class C_Gallery_Storage extends C_Component
      */
     public function copy_to_media_library($image)
     {
-        $retval = false;
-        // Get the image
-        if (is_int($image)) {
-            $imageId = $image;
-            $mapper = C_Image_Mapper::get_instance();
-            $image = $mapper->find($imageId);
-        }
-        if ($image) {
-            $subdir = apply_filters('ngg_import_to_media_library_subdir', 'nggallery_import');
-            $wordpress_upload_dir = wp_upload_dir();
-            $path = $wordpress_upload_dir['path'] . DIRECTORY_SEPARATOR . $subdir;
-            if (!file_exists($path)) {
-                wp_mkdir_p($path);
-            }
-            $image_abspath = self::get_instance()->get_image_abspath($image, 'full');
-            $new_file_path = $path . DIRECTORY_SEPARATOR . $image->filename;
-            $image_data = getimagesize($image_abspath);
-            $new_file_mime = $image_data['mime'];
-            $i = 1;
-            while (file_exists($new_file_path)) {
-                ++$i;
-                $new_file_path = $path . DIRECTORY_SEPARATOR . $i . '-' . $image->filename;
-            }
-            // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-            if (@copy($image_abspath, $new_file_path)) {
-                $upload_id = wp_insert_attachment(['guid' => $new_file_path, 'post_mime_type' => $new_file_mime, 'post_title' => preg_replace('/\\.[^.]+$/', '', $image->alttext), 'post_content' => '', 'post_status' => 'inherit'], $new_file_path);
-                update_post_meta($upload_id, '_ngg_image_id', intval($image->pid));
-                // wp_generate_attachment_metadata() comes from this file
-                require_once ABSPATH . 'wp-admin/includes/image.php';
-                $image_meta = wp_generate_attachment_metadata($upload_id, $new_file_path);
-                // Generate and save the attachment metas into the database
-                wp_update_attachment_metadata($upload_id, $image_meta);
-                $retval = $upload_id;
-            }
-        }
-        return $retval;
+        // Delegates rather than reimplementing. This was a standalone copy of
+        // Manager::copy_to_media_library() reached through the POPE adapter, so it copied a
+        // NextGEN image into wp-content/uploads and gave it an attachment row - publishing it at a
+        // public URL - with no capability or ownership test. Gating only the real sink left this
+        // shim as a way around the gate for any third-party caller.
+        return \Imagely\NGG\DataStorage\Manager::get_instance()->copy_to_media_library($image);
     }
     /**
      * Delete the given NGG image from the media library
@@ -3628,38 +3728,19 @@ class C_Gallery_Storage extends C_Component
      */
     public function delete_from_media_library($imageId)
     {
-        // Get the image
-        if (!is_int($imageId)) {
-            $image = $imageId;
-            $imageId = $image->pid;
-        }
-        $postId = $this->object->is_in_media_library($imageId);
-        if ($postId) {
-            wp_delete_post($postId);
-        }
+        // Delegates, as copy_to_media_library() above does: this was a duplicate carrying the same
+        // broken lookup (#1127), so third-party callers of the shim kept the old behaviour.
+        \Imagely\NGG\DataStorage\Manager::get_instance()->delete_from_media_library($imageId);
     }
     /**
      * Determines if the given NGG image id has been uploaded to the media library
      *
-     * @param integer $imageId
+     * @param integer|object $imageId NextGEN image id, or an image object carrying one.
      * @return FALSE|int attachment_id
      */
     public function is_in_media_library($imageId)
     {
-        $retval = false;
-        // Get the image
-        if (is_object($imageId)) {
-            $image = $imageId;
-            $imageId = $image->pid;
-        }
-        // Try to find an attachment for the given image_id
-        if ($imageId) {
-            $query = new WP_Query(['post_type' => 'attachment', 'meta_key' => '_ngg_image_id', 'meta_value_num' => $imageId]);
-            foreach ($query->get_posts() as $post) {
-                $retval = $post->ID;
-            }
-        }
-        return $retval;
+        return \Imagely\NGG\DataStorage\Manager::get_instance()->is_in_media_library($imageId);
     }
     /**
      * Checks if the image extension is allowed.
@@ -3673,7 +3754,6 @@ class C_Gallery_Storage extends C_Component
         if ('' === $extension) {
             return false;
         }
-        $allowed_extensions = array_merge($allowed_extensions, $backup_extensions);
         // Normalization lives in the namespaced manager so both copies of this check agree; see
         // \Imagely\NGG\DataStorage\Manager::is_allowed_image_extension() for why the filter result
         // is split rather than cast.
@@ -3767,7 +3847,7 @@ class C_Gallery_Storage extends C_Component
             natsort($found);
             $last = array_pop($found);
             $last = basename($last);
-            if (preg_match('/^(\\d+)_/', $last, $match)) {
+            if (preg_match('/^(\d+)_/', $last, $match)) {
                 $num = intval($match[1]) + 1;
             }
         }
@@ -3778,7 +3858,7 @@ class C_Gallery_Storage extends C_Component
         $filename = $filename ? $filename : uniqid('nextgen-gallery');
         $filename = preg_replace('#^/#', '', $filename);
         $filename = sanitize_file_name($filename);
-        if (preg_match('/\\-(png|jpg|gif|jpeg|jpg_backup)$/i', $filename, $match)) {
+        if (preg_match('/\-(png|jpg|gif|jpeg|jpg_backup)$/i', $filename, $match)) {
             $filename = str_replace($match[0], '.' . $match[1], $filename);
         }
         /*
@@ -3835,6 +3915,8 @@ class C_Gallery_Storage extends C_Component
             if (!wp_is_writable($gallery_abspath)) {
                 throw new E_InsufficientWriteAccessException(false, esc_html($gallery_abspath), false);
             }
+            // Same deny rule the modern Manager writes here, and for the same reason; see there.
+            \Imagely\NGG\DataStorage\Manager::get_instance()->protect_directory($gallery_abspath);
             // Sanitize the filename for storing in the DB
             $filename = $this->sanitize_filename_for_db($filename);
             // Ensure that the filename is valid. Uses the shared allow-list rather than its own
@@ -3879,10 +3961,21 @@ class C_Gallery_Storage extends C_Component
             }
             // Save the image in the DB
             $image_mapper = C_Image_Mapper::get_instance();
-            $image_mapper->_use_cache = false;
+            $image_mapper->use_cache = false;
             if ($image) {
                 if (is_numeric($image)) {
                     $image = $image_mapper->find($image);
+                }
+            }
+            // Kept in step with Imagely\NGG\DataStorage\Manager::import_image_file() - see the
+            // longer note there. Gated on $override, and ordered by pid so the adopted row is
+            // deterministic on tables where #941 deferred the unique-key migration and
+            // duplicates exist.
+            if (!$image && $override) {
+                $gallery_id_for_lookup = is_numeric($dst_gallery) ? (int) $dst_gallery : (int) $dst_gallery->gid;
+                $existing = $image_mapper->select()->where_and([['filename = %s', $filename], ['galleryid = %d', $gallery_id_for_lookup]])->order_by('pid', 'ASC')->limit(1, 0)->run_query();
+                if (!empty($existing[0])) {
+                    $image = $image_mapper->convert_to_model($existing[0]);
                 }
             }
             $is_new = !$image;
@@ -3891,7 +3984,7 @@ class C_Gallery_Storage extends C_Component
             }
             // Seed alttext/slug for new images only; replacing an existing image (e.g. a Lightroom republish) must not reset user-entered values (#976).
             if ($is_new || empty($image->alttext)) {
-                $image->alttext = preg_replace('#\\.\\w{2,4}$#', '', $filename);
+                $image->alttext = preg_replace('#\.\w{2,4}$#', '', $filename);
             }
             if ($is_new || empty($image->image_slug)) {
                 $image->image_slug = nggdb::get_unique_slug(sanitize_title_with_dashes($image->alttext), 'image');
@@ -3901,7 +3994,11 @@ class C_Gallery_Storage extends C_Component
             $image_id = $image_mapper->save($image);
             if (!$image_id) {
                 $exception = '';
-                foreach ($image->get_errors() as $field => $errors) {
+                $errors_by_field = $image->get_errors();
+                // get_errors() returns a bool when the entity is valid, which is exactly the path
+                // the blank-message fallback below serves - iterating it emitted a PHP warning
+                // mid-response. The modern copy guards with is_array() for the same reason.
+                foreach (is_array($errors_by_field) ? $errors_by_field : [] as $field => $errors) {
                     foreach ($errors as $error) {
                         if (!empty($exception)) {
                             $exception .= '<br/>';
@@ -3910,17 +4007,27 @@ class C_Gallery_Storage extends C_Component
                         $exception .= sprintf(__('Error while uploading %1$s: %2$s', 'nggallery'), $filename, $error);
                     }
                 }
+                if (empty($exception)) {
+                    // A refused write with no field errors used to throw an empty message,
+                    // which reached the client as a blank failure.
+                    /* translators: %s: image filename */
+                    $exception = sprintf(__('Could not save image %s.', 'nggallery'), $filename);
+                }
                 throw new E_UploadException(esc_html($exception));
             }
             // Important: do not remove this line. The image mapper's save() routine imports metadata
             // meaning we must re-acquire a new $image object after saving it above; if we do not our
             // existing $image object will lose any metadata retrieved during said save() method.
             $image = $image_mapper->find($image_id);
-            $image_mapper->_use_cache = true;
+            $image_mapper->use_cache = true;
             $settings = C_NextGen_Settings::get_instance();
-            // Backup the image
-            if ($settings->get('imgBackup', false)) {
-                $this->object->backup_image($image, true);
+            // Backup the image, when this import is about to change it or replaces an image (#1042).
+            // Kept in step with \Imagely\NGG\DataStorage\Manager::import_image_file().
+            if ($settings->get('imgBackup', false) && \Imagely\NGG\DataStorage\Manager::get_instance()->import_needs_backup($image, $is_new) && !$this->object->backup_image($image, true)) {
+                // Not fatal here, as before, but no longer silent: the steps below are about to change
+                // the file, and this shim has no rollback to undo the import with.
+                error_log('NextGEN Gallery: could not back up the original of image #' . $image_id . ' before importing it; it keeps no untouched original.');
+                // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
             }
             // Most browsers do not honor EXIF's Orientation header: rotate the image to prevent display issues
             $this->object->correct_exif_rotation($image, true);
@@ -3935,7 +4042,17 @@ class C_Gallery_Storage extends C_Component
             // Automatically watermark the main image if requested
             if ($settings->get('watermark_automatically_at_upload', 0)) {
                 $image_abspath = $this->object->get_image_abspath($image, 'full');
-                $this->object->generate_image_clone($image_abspath, $image_abspath, ['watermark' => true]);
+                // watermark_required: if the watermark cannot be loaded, keep the upload as it
+                // is (not re-encoded without one) and tell the admins (log + admin notice), instead
+                // of failing silently (#1104).
+                if (!$this->object->generate_image_clone($image_abspath, $image_abspath, ['watermark' => true, 'watermark_required' => true], $image)) {
+                    error_log(sprintf('NextGEN Gallery: image #%d was uploaded without its automatic watermark - the watermark image or font in the watermark settings could not be loaded.', (int) $image_id));
+                    // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+                    \Imagely\NGG\Admin\Notifications\WatermarkUploadFailed::record();
+                } else {
+                    // Sizes generated above (HiDPI 2x copies) were cloned before the watermark (#1236).
+                    \Imagely\NGG\DataStorage\Manager::get_instance()->delete_dynamic_image_sizes($image);
+                }
             }
             // Notify other plugins that an image has been added
             do_action('ngg_added_new_image', $image);
@@ -4040,6 +4157,10 @@ class C_Gallery_Storage extends C_Component
     public function upload_zip($gallery_id)
     {
         if (!$this->object->is_zip()) {
+            return false;
+        }
+        // The network's "Allow ZIP uploads" option, as in \Imagely\NGG\DataStorage\Manager::upload_zip().
+        if (!\Imagely\NGG\REST\DataMappers\ImageREST::can_upload_zips()) {
             return false;
         }
         $retval = false;
@@ -4153,6 +4274,21 @@ class C_Gallery_Storage extends C_Component
                 if ($this->object->is_zip_directory_entry($filename)) {
                     continue;
                 }
+                // A dot-prefixed path segment defeats the glob() size check in upload_zip()
+                // and lets the archive be re-extracted under a public path (see #962). Covers
+                // macOS AppleDouble forks (__MACOSX/._photo.jpg) and dot-directories. Kept in
+                // step with \Imagely\NGG\DataStorage\Manager::extract_zip().
+                foreach (explode('/', $filename) as $zip_path_segment) {
+                    if (strpos($zip_path_segment, '.') === 0) {
+                        continue 2;
+                    }
+                }
+                // extractTo() collapses traversal itself, but core guards both of its own
+                // branches this way and an entry shaped like one is worth naming.
+                if (0 !== validate_file($filename)) {
+                    $manager->collect_skipped_zip_entry($filename);
+                    continue;
+                }
                 if (!$this->object->is_allowed_image_extension($filename)) {
                     $manager->collect_skipped_zip_entry($filename);
                     continue;
@@ -4173,6 +4309,12 @@ class C_Gallery_Storage extends C_Component
                 if (strpos($basename, '.') === 0) {
                     continue;
                 }
+                // PclZip reduces no traversal of its own, so an entry named "../x.jpg" would
+                // be written above $dest_path. The extension gate does not catch it.
+                if (0 !== validate_file($zipItem['stored_filename'])) {
+                    $manager->collect_skipped_zip_entry($zipItem['stored_filename']);
+                    continue;
+                }
                 if (!$this->object->is_allowed_image_extension($zipItem['stored_filename'])) {
                     $manager->collect_skipped_zip_entry($zipItem['stored_filename']);
                     continue;
@@ -4187,7 +4329,10 @@ class C_Gallery_Storage extends C_Component
                 $manager->log_extraction_refusals($zipfile);
                 return false;
             }
-            if (!$zipObj->extractByIndex(implode(',', $indexesToExtract), $dest_path)) {
+            // Option form, not the two-argument shorthand: the restriction is only parsed when
+            // the first variadic argument is an option constant.
+            $extracted = $zipObj->extractByIndex(implode(',', $indexesToExtract), PCLZIP_OPT_PATH, $dest_path, PCLZIP_OPT_EXTRACT_DIR_RESTRICTION, $dest_path);
+            if (!$extracted) {
                 return false;
             }
         }
@@ -4223,7 +4368,7 @@ class C_NextGEN_Wizard_Manager extends C_Component
      *
      * @var array Unused.
      */
-    public static $_instances = array();
+    public static $_instances = [];
     /**
      * Unused.
      *
@@ -4341,6 +4486,18 @@ class C_NggLegacy_Thumbnail
      * @var string
      */
     public $watermarkText;
+    /**
+     * New width of the image.
+     *
+     * @var int
+     */
+    public $newWidth;
+    /**
+     * New height of the image.
+     *
+     * @var int
+     */
+    public $newHeight;
     /**
      * Image Resource ID for Watermark
      *
@@ -4567,16 +4724,20 @@ class C_NggLegacy_Thumbnail
     public function destruct()
     {
         if (is_resource($this->newImage) || $this->newImage instanceof GdImage) {
-            // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-            @imagedestroy($this->newImage);
+            if (PHP_VERSION_ID < 80000) {
+                // imagedestroy() is a no-op since PHP 8.0 and deprecated in 8.5.
+                imagedestroy($this->newImage);
+            }
         }
         if (is_resource($this->oldImage) || $this->oldImage instanceof GdImage) {
-            // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-            @imagedestroy($this->oldImage);
+            if (PHP_VERSION_ID < 80000) {
+                imagedestroy($this->oldImage);
+            }
         }
         if (is_resource($this->workingImage) || $this->workingImage instanceof GdImage) {
-            // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-            @imagedestroy($this->workingImage);
+            if (PHP_VERSION_ID < 80000) {
+                imagedestroy($this->workingImage);
+            }
         }
     }
     /**
@@ -4690,7 +4851,9 @@ class C_NggLegacy_Thumbnail
         imagestring($errImg, 3, 6, 6, 'Error:', $fgColor2);
         imagestring($errImg, 3, 55, 6, $this->errmsg, $fgColor1);
         imagepng($errImg);
-        imagedestroy($errImg);
+        if (PHP_VERSION_ID < 80000) {
+            imagedestroy($errImg);
+        }
     }
     /**
      * Resizes image to fixed Width x Height
@@ -4735,7 +4898,9 @@ class C_NggLegacy_Thumbnail
         $this->maxHeight = $maxHeight;
         $this->calcImageSize($this->currentDimensions['width'], $this->currentDimensions['height']);
         if ($this->workingImage != null && $this->workingImage != $this->oldImage) {
-            ImageDestroy($this->workingImage);
+            if (PHP_VERSION_ID < 80000) {
+                imagedestroy($this->workingImage);
+            }
             $this->workingImage = null;
         }
         if (function_exists('ImageCreateTrueColor')) {
@@ -4746,7 +4911,9 @@ class C_NggLegacy_Thumbnail
         // phpcs:ignore Squiz.PHP.CommentedOutCode.Found -- Comment explains the function call below.
         // ImageCopyResampled(
         $this->imagecopyresampled($this->workingImage, $this->oldImage, 0, 0, 0, 0, $this->newDimensions['newWidth'], $this->newDimensions['newHeight'], $this->currentDimensions['width'], $this->currentDimensions['height']);
-        ImageDestroy($this->oldImage);
+        if (PHP_VERSION_ID < 80000) {
+            imagedestroy($this->oldImage);
+        }
         $this->oldImage = $this->workingImage;
         $this->newImage = $this->workingImage;
         $this->currentDimensions['width'] = $this->newDimensions['newWidth'];
@@ -4792,7 +4959,9 @@ class C_NggLegacy_Thumbnail
         $cropX = intval(($this->currentDimensions['width'] - $cropSize) / 2);
         $cropY = intval(($this->currentDimensions['height'] - $cropSize) / 2);
         if ($this->workingImage != null && $this->workingImage != $this->oldImage) {
-            ImageDestroy($this->workingImage);
+            if (PHP_VERSION_ID < 80000) {
+                imagedestroy($this->workingImage);
+            }
             $this->workingImage = null;
         }
         if (function_exists('ImageCreateTrueColor')) {
@@ -4840,7 +5009,9 @@ class C_NggLegacy_Thumbnail
             $startY = 0;
         }
         if ($this->workingImage != null && $this->workingImage != $this->oldImage) {
-            ImageDestroy($this->workingImage);
+            if (PHP_VERSION_ID < 80000) {
+                imagedestroy($this->workingImage);
+            }
             $this->workingImage = null;
         }
         if (function_exists('ImageCreateTrueColor')) {
@@ -4849,20 +5020,24 @@ class C_NggLegacy_Thumbnail
             $this->workingImage = ImageCreate($width, $height);
         }
         $this->imagecopyresampled($this->workingImage, $this->oldImage, 0, 0, $startX, $startY, $width, $height, $width, $height);
-        ImageDestroy($this->oldImage);
+        if (PHP_VERSION_ID < 80000) {
+            imagedestroy($this->oldImage);
+        }
         $this->oldImage = $this->workingImage;
         $this->newImage = $this->workingImage;
         $this->currentDimensions['width'] = $width;
         $this->currentDimensions['height'] = $height;
     }
     /**
-     * Outputs the image to the screen, or saves to $name if supplied.  Quality of JPEG images can be controlled with the $quality variable
+     * Outputs the image to the screen, or saves to $name if supplied.  Quality of JPEG and WebP images can be controlled with the $quality variable
      *
      * @param int    $quality
      * @param string $name
      */
     public function show($quality = 100, $name = '')
     {
+        // Unclamped, a negative estimate raises a PHP 8 ValueError in ImageJpeg(). See #862.
+        $quality = max(-1, min(100, (int) $quality));
         switch ($this->format) {
             case 'GIF':
                 if ($name != '') {
@@ -4898,18 +5073,21 @@ class C_NggLegacy_Thumbnail
                 }
                 break;
             case 'WEBP':
+                // Without $quality GD writes WebP at its own default of 80, ignoring imgQuality. See #1044.
+                // A non-positive request keeps that default instead of near-blank output. See #302.
+                $webp_quality = $quality > 0 ? $quality : -1;
                 if ($name != '') {
                     // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-                    $this->error = !@imagewebp($this->newImage, $name);
+                    $this->error = !@imagewebp($this->newImage, $name, $webp_quality);
                 } else {
                     header('Content-type: image/webp');
-                    imagewebp($this->newImage);
+                    imagewebp($this->newImage, null, $webp_quality);
                 }
                 break;
         }
     }
     /**
-     * Saves image as $name (can include file path), with quality of # percent if file is a jpeg
+     * Saves image as $name (can include file path), with quality of # percent if file is a jpeg or webp
      *
      * @param string $name
      * @param int    $quality
@@ -4947,12 +5125,12 @@ class C_NggLegacy_Thumbnail
         ImageAlphaBlending($this->workingImage, true);
         $colorToPaint = ImageColorAllocateAlpha($this->workingImage, 255, 255, 255, 0);
         ImageFilledRectangle($this->workingImage, 0, 0, $width, $newHeight, $colorToPaint);
-        imagecopyresampled($this->workingImage, $this->newImage, 0, 0, 0, $reflectedPart, $width, $reflectionHeight, $width, $height - $reflectedPart);
+        imagecopyresampled($this->workingImage, $this->newImage, 0, 0, 0, (int) $reflectedPart, $width, $reflectionHeight, $width, (int) ($height - $reflectedPart));
         $this->imageFlipVertical();
         imagecopy($this->workingImage, $this->newImage, 0, 0, 0, 0, $width, $height);
         imagealphablending($this->workingImage, true);
         for ($i = 0; $i < $reflectionHeight; $i++) {
-            $colorToPaint = imagecolorallocatealpha($this->workingImage, 255, 255, 255, ($i / $reflectionHeight * -1 + 1) * $white);
+            $colorToPaint = imagecolorallocatealpha($this->workingImage, 255, 255, 255, (int) (($i / $reflectionHeight * -1 + 1) * $white));
             imagefilledrectangle($this->workingImage, 0, $height + $i, $width, $height + $i, $colorToPaint);
         }
         if ($border == true) {
@@ -5108,8 +5286,11 @@ class C_NggLegacy_Thumbnail
             $color = '000000';
         }
         // set font path
-        $wmFontPath = NGGALLERY_ABSPATH . 'fonts/' . $wmFont;
-        if (!is_readable($wmFontPath)) {
+        // SECURITY: the font is a file name, never a path. Security::resolve_watermark_font() cuts
+        // it down with basename() and only returns a file inside the bundled fonts/ directory or
+        // uploads/nextgen-fonts/ (#161); null for an empty or refused name.
+        $wmFontPath = \Imagely\NGG\Util\Security::resolve_watermark_font($wmFont);
+        if (null === $wmFontPath) {
             return;
         }
         // This function requires both the GD library and the FreeType library.
@@ -5123,7 +5304,7 @@ class C_NggLegacy_Thumbnail
         // attempt adding a new word until the width is too large; then start a new line and start again
         foreach ($words as $word) {
             // sanitize the text being input; imagettftext() can be sensitive
-            $TextSize = $this->ImageTTFBBoxDimensions($wmSize, 0, $this->correct_gd_unc_path($wmFontPath), $line . preg_replace('~^(&([a-zA-Z0-9]);)~', htmlentities('${1}'), mb_convert_encoding($word, 'HTML-ENTITIES', 'UTF-8')));
+            $TextSize = $this->ImageTTFBBoxDimensions($wmSize, 0, $this->correct_gd_unc_path($wmFontPath), $line . preg_replace('~^(&([a-zA-Z0-9]);)~', htmlentities('${1}'), htmlspecialchars_decode(htmlentities($word, ENT_QUOTES, 'UTF-8'))));
             if ($watermark_image_width == 0) {
                 $watermark_image_width = $TextSize['width'];
             }
@@ -5151,7 +5332,7 @@ class C_NggLegacy_Thumbnail
         // Put text on the image, line-by-line
         $y_pos = $wmSize;
         foreach ($lines as $line) {
-            imagettftext($this->workingImage, $wmSize, 0, 0, $y_pos, $TextColor, $this->correct_gd_unc_path($wmFontPath), $line);
+            imagettftext($this->workingImage, $wmSize, 0, 0, (int) $y_pos, $TextColor, $this->correct_gd_unc_path($wmFontPath), $line);
             $y_pos += $line_height;
         }
         $this->watermarkImgPath = $this->workingImage;
@@ -5178,10 +5359,10 @@ class C_NggLegacy_Thumbnail
      *
      * Note: ImageTTFBBox() is unreliable with large font sizes
      *
-     * @param $wmSize
-     * @param $fontAngle
-     * @param $wmFontPath
-     * @param $text
+     * @param int|float $wmSize
+     * @param int|float $fontAngle
+     * @param string    $wmFontPath
+     * @param string    $text
      * @return array
      */
     public function ImageTTFBBoxDimensions($wmSize, $fontAngle, $wmFontPath, $text)
@@ -5207,6 +5388,8 @@ class C_NggLegacy_Thumbnail
      * @param string $relPOS
      * @param int    $xPOS
      * @param int    $yPOS
+     * @return bool True when the watermark was composited; false when its image
+     *              could not be loaded (refused, unreachable or not an image).
      */
     public function watermarkImage($relPOS = 'botRight', $xPOS = 0, $yPOS = 0)
     {
@@ -5214,19 +5397,13 @@ class C_NggLegacy_Thumbnail
         if (is_resource($this->watermarkImgPath) || $this->watermarkImgPath instanceof GdImage) {
             $this->workingImage = $this->watermarkImgPath;
         } else {
-            // (possibly) search for the file from the document root
-            if (!is_file($this->watermarkImgPath)) {
-                $fs = C_Fs::get_instance();
-                if (is_file($fs->join_paths($fs->get_document_root('content'), $this->watermarkImgPath))) {
-                    $this->watermarkImgPath = $fs->get_document_root('content') . $this->watermarkImgPath;
-                }
-            }
-            // Would you really want to use anything other than a png?
-            // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-            $this->workingImage = @imagecreatefrompng($this->watermarkImgPath);
-            // if it's not a valid file die...
-            if (empty($this->workingImage) || !$this->workingImage) {
-                return;
+            // One loader for every renderer and the settings preview (#1104): an own-site
+            // URL is read from disk, another http(s) URL is fetched with wp_safe_remote_get(),
+            // any other stream wrapper is refused (#1084) and a local path is contained to
+            // the install before it is opened.
+            $this->workingImage = \Imagely\NGG\Util\Security::load_watermark_image($this->watermarkImgPath);
+            if (!$this->workingImage) {
+                return false;
             }
         }
         imagealphablending($this->workingImage, false);
@@ -5240,7 +5417,7 @@ class C_NggLegacy_Thumbnail
                 $dest_y = 0 + $yPOS;
                 break;
             case 'mid':
-                $dest_y = $sourcefile_height / 2 - $watermarkfile_height / 2;
+                $dest_y = (int) (($sourcefile_height - $watermarkfile_height) / 2) + $yPOS;
                 break;
             case 'bot':
                 $dest_y = $sourcefile_height - $watermarkfile_height - $yPOS;
@@ -5254,7 +5431,7 @@ class C_NggLegacy_Thumbnail
                 $dest_x = 0 + $xPOS;
                 break;
             case 'Center':
-                $dest_x = $sourcefile_width / 2 - $watermarkfile_width / 2;
+                $dest_x = (int) (($sourcefile_width - $watermarkfile_width) / 2) + $xPOS;
                 break;
             case 'Right':
                 $dest_x = $sourcefile_width - $watermarkfile_width - $xPOS;
@@ -5263,6 +5440,13 @@ class C_NggLegacy_Thumbnail
                 $dest_x = 0;
                 break;
         }
+        // Offsets nudge the watermark away from its anchor, including on the centred axes.
+        // Bound each coordinate to its own anchor range so an offset cannot push the watermark
+        // off the canvas, while a watermark larger than the canvas keeps overflowing from centre.
+        $x_edge = $sourcefile_width - $watermarkfile_width;
+        $y_edge = $sourcefile_height - $watermarkfile_height;
+        $dest_x = min(max((int) $dest_x, min(0, $x_edge)), max(0, $x_edge));
+        $dest_y = min(max((int) $dest_y, min(0, $y_edge)), max(0, $y_edge));
         // if a gif, we have to upsample it to a truecolor image
         if ($this->format == 'GIF') {
             $tempimage = imagecreatetruecolor($sourcefile_width, $sourcefile_height);
@@ -5277,6 +5461,7 @@ class C_NggLegacy_Thumbnail
         } else {
             $this->imagecopymerge_alpha($this->newImage, $this->workingImage, $dest_x, $dest_y, 0, 0, $watermarkfile_width, $watermarkfile_height, 100);
         }
+        return true;
     }
     /**
      * Wrapper to imagecopymerge() that allows PNG transparency
@@ -5329,7 +5514,7 @@ class C_Router_Wrapper extends Mixin
      *
      * @var array
      */
-    protected static $instances = array();
+    protected static $instances = [];
     /**
      * Context.
      *
@@ -5384,11 +5569,20 @@ class Mixin_GalleryStorage_Base_Dynamic extends Mixin
             $thumbnail = null;
             if ($size == 'full' && $settings->imgBackup == 1) {
                 // XXX change this? 'full' should be the resized path and 'original' the _backup path
-                $backup_path = $this->object->get_backup_abspath($image);
+                // Kept in step with \Imagely\NGG\DataStorage\Manager::generate_image_size():
+                // the pre-regeneration master goes to the originals root, not beside the served
+                // image, which is what #1107 was about.
+                $manager = \Imagely\NGG\DataStorage\Manager::get_instance();
+                $backup_path = $manager->resolve_backup_abspath($image);
                 // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-                if (!@file_exists($backup_path)) {
-                    // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-                    @copy($filename, $backup_path);
+                if (empty($backup_path) || !@file_exists($backup_path)) {
+                    // Through backup_image(), so meta_data['backup'] is stored with the original
+                    // (#1042), as in the modern class.
+                    if (!$this->object->backup_image($image, true)) {
+                        // Kept in step with
+                        // \Imagely\NGG\DataStorage\Manager::generate_image_size().
+                        $manager->log_path_refusal(sprintf('NextGEN Gallery: could not keep an original for image #%s before regenerating its full size; the pre-resize master is not retained.', is_object($image) && isset($image->pid) ? $image->pid : '?'), \Imagely\NGG\DataStorage\Manager::REFUSAL_ORIGINALS_DIR);
+                    }
                 }
             }
             // Generate the thumbnail using WordPress
@@ -5407,6 +5601,10 @@ class Mixin_GalleryStorage_Base_Dynamic extends Mixin
              * dot-delimited segment, which is the only one of the two that catches a
              * legacy "photo.php_.jpg": its final extension is "jpg", so the extension
              * gate admits it.
+             *
+             * Rows already in that shape are rewritten by
+             * Imagely\NGG\Migrations\NeutralizeStoredExecutableFilenames on an admin request. This
+             * copy can be reached before that has run, where the refusal is still correct.
              */
             $refusal_reason = null;
             if (!$existing_image_abpath) {
@@ -5414,7 +5612,8 @@ class Mixin_GalleryStorage_Base_Dynamic extends Mixin
             } elseif (!\Imagely\NGG\DataStorage\Manager::get_instance()->is_safe_generated_image_path($existing_image_abpath, $filename)) {
                 $refusal_reason = sprintf('the destination "%s" is outside the gallery directory or is not a safe image target', $existing_image_abpath);
             } elseif (\Imagely\NGG\Util\Security::has_php_executable_extension($existing_image_abpath)) {
-                $refusal_reason = sprintf('the stored file name "%s" carries a PHP script extension; rename it in the gallery folder to restore its thumbnails', wp_basename($existing_image_abpath));
+                // Text taken from the modern class rather than repeated, so the two cannot drift.
+                $refusal_reason = sprintf(\Imagely\NGG\DataStorage\Manager::REFUSAL_PHP_EXTENSION_NOTICE, wp_basename($existing_image_abpath));
             }
             if (null !== $refusal_reason) {
                 /*
@@ -5455,7 +5654,7 @@ class Mixin_GalleryStorage_Base_Dynamic extends Mixin
                 }
             }
             $clone_path = $existing_image_abpath;
-            $thumbnail = $this->object->generate_image_clone($filename, $clone_path, $params);
+            $thumbnail = $this->object->generate_image_clone($filename, $clone_path, $params, $image);
             // We successfully generated the thumbnail
             if ($thumbnail != null) {
                 $clone_path = $thumbnail->fileName;
@@ -5527,13 +5726,13 @@ class Mixin_GalleryStorage_Base_Getters extends Mixin
      *
      * @var array
      */
-    public static $image_abspath_cache = array();
+    public static $image_abspath_cache = [];
     /**
      * Cache for image URLs.
      *
      * @var array
      */
-    public static $image_url_cache = array();
+    public static $image_url_cache = [];
     /**
      * Gets the absolute path of the backup of an original image.
      *
@@ -5542,12 +5741,10 @@ class Mixin_GalleryStorage_Base_Getters extends Mixin
      */
     public function get_backup_abspath($image)
     {
-        $retval = null;
-        $image_path = $this->object->get_image_abspath($image);
-        if ($image_path) {
-            $retval = $image_path . '_backup';
-        }
-        return $retval;
+        // Delegated rather than recomputed: since #1107 the original lives under its own root
+        // outside the web root, and a second copy of that path logic here would drift. Kept in
+        // step with \Imagely\NGG\DataStorage\Manager::get_backup_abspath().
+        return \Imagely\NGG\DataStorage\Manager::get_instance()->resolve_backup_abspath($image);
     }
     /**
      * Gets backup dimensions for an image.
@@ -5567,7 +5764,10 @@ class Mixin_GalleryStorage_Base_Getters extends Mixin
      */
     public function get_backup_url($image)
     {
-        return $this->object->get_image_url($image, 'backup');
+        // Originals are deliberately not web-reachable since #1107, so there is no URL to return.
+        // Kept as a stub because this is a published legacy accessor; it has no callers in any of
+        // the plugins.
+        return false;
     }
     /**
      * Gets the absolute path where the image is stored. Can optionally return the path for a particular sized image.
@@ -5666,11 +5866,22 @@ class Mixin_GalleryStorage_Base_Management extends Mixin
     {
         $retval = false;
         $image_path = $this->object->get_image_abspath($image);
+        // The write target is the originals root, never a sibling of the served image: a master
+        // written beside the published file is anonymously fetchable (#1107). Kept in step with
+        // \Imagely\NGG\DataStorage\Manager::backup_image().
+        $manager = \Imagely\NGG\DataStorage\Manager::get_instance();
+        $backup_path = $image_path ? $manager->get_backup_write_abspath($image) : null;
         // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-        if ($image_path && @file_exists($image_path)) {
-            $retval = copy($image_path, $this->object->get_backup_abspath($image));
+        if ($image_path && $backup_path && @file_exists($image_path)) {
+            // Kept in step with \Imagely\NGG\DataStorage\Manager::backup_image(): failure is reported
+            // through the return value, and only a written original gets meta_data['backup'] (#1042).
+            $retval = @copy($image_path, $backup_path);
+            // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            if ($retval) {
+                $manager->discard_legacy_backup($image);
+            }
             // Store the dimensions of the image
-            if (function_exists('getimagesize')) {
+            if ($retval && function_exists('getimagesize')) {
                 $mapper = C_Image_Mapper::get_instance();
                 if (!is_object($image)) {
                     $image = $mapper->find($image);
@@ -5707,10 +5918,10 @@ class Mixin_GalleryStorage_Base_Upload extends Mixin
      * @param array[string] $filenames
      * @return array|bool FALSE on failure
      */
-    public function import_gallery_from_fs($abspath, $gallery_id = null, $create_new_gallerypath = true, $gallery_title = null, $filenames = array())
+    public function import_gallery_from_fs($abspath, $gallery_id = null, $create_new_gallerypath = true, $gallery_title = null, $filenames = [])
     {
         // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-        if (@(!file_exists($abspath))) {
+        if (@!file_exists($abspath)) {
             return false;
         }
         $fs = C_Fs::get_instance();
@@ -5807,13 +6018,13 @@ class Mixin_Validation extends Mixin
      *
      * @var array
      */
-    public $_default_msgs = array('validates_presence_of' => '%s should be present', 'validates_presence_with' => '%s should be present with %s', 'validates_uniqueness_of' => '%s should be unique', 'validates_confirmation_of' => '%s should match confirmation', 'validates_exclusion_of' => '%s is reserved', 'validates_format_of' => '%s is invalid', 'validates_inclusion_of' => '%s is not included in the list', 'validates_numericality_of' => '%s is not numeric', 'validates_less_than' => '%s is too small', 'validates_greater_than' => '%s is too large', 'validates_equals' => '%s is invalid');
+    public $_default_msgs = ['validates_presence_of' => '%s should be present', 'validates_presence_with' => '%s should be present with %s', 'validates_uniqueness_of' => '%s should be unique', 'validates_confirmation_of' => '%s should match confirmation', 'validates_exclusion_of' => '%s is reserved', 'validates_format_of' => '%s is invalid', 'validates_inclusion_of' => '%s is not included in the list', 'validates_numericality_of' => '%s is not numeric', 'validates_less_than' => '%s is too small', 'validates_greater_than' => '%s is too large', 'validates_equals' => '%s is invalid'];
     /**
      * Default validation patterns.
      *
      * @var array
      */
-    public $_default_patterns = array('email_address' => '//');
+    public $_default_patterns = ['email_address' => '//'];
     /**
      * Clears all errors for the object
      */
@@ -6091,7 +6302,7 @@ class Mixin_Validation extends Mixin
      * @param array  $values
      * @param string $msg
      */
-    public function validates_inclusion_of($property, $values = array(), $msg = false)
+    public function validates_inclusion_of($property, $values = [], $msg = false)
     {
         if (!is_array($values)) {
             $values = [$values];
@@ -6139,7 +6350,7 @@ class Mixin_Validation extends Mixin
      * @param array  $exclusions
      * @param string $msg
      */
-    public function validates_exclusion_of($property, $exclusions = array(), $msg = false)
+    public function validates_exclusion_of($property, $exclusions = [], $msg = false)
     {
         $invalid = false;
         if (!is_array($exclusions)) {
@@ -6183,7 +6394,7 @@ class Mixin_Validation extends Mixin
      * @param array  $scope
      * @param string $msg
      */
-    public function validates_uniqueness_of($property, $scope = array(), $msg = false)
+    public function validates_uniqueness_of($property, $scope = [], $msg = false)
     {
         // Get any entities that have the same property.
         $mapper = $this->object->get_mapper();
@@ -6216,7 +6427,7 @@ class Mixin_Validation extends Mixin
      * @param array        $with
      * @param string       $msg
      */
-    public function validates_presence_of($properties, $with = array(), $msg = false)
+    public function validates_presence_of($properties, $with = [], $msg = false)
     {
         $missing = [];
         if (!is_array($properties)) {

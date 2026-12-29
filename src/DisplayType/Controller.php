@@ -101,6 +101,12 @@ class Controller {
 	 * @return void
 	 */
 	public function enqueue_frontend_resources( $displayed_gallery ) {
+		// A private gallery hidden here is not rendered, so its parameters are not printed either.
+		$private_notice = \Imagely\NGG\PrivateGalleries\Visibility::get_render_notice( $displayed_gallery );
+		if ( $private_notice && $private_notice['fully_hidden'] ) {
+			return;
+		}
+
 		// This script provides common JavaScript among all display types.
 		// phpcs:ignore WordPress.WP.EnqueuedResourceParameters.NotInFooter
 		\wp_enqueue_script( 'ngg_common' );
@@ -174,6 +180,16 @@ class Controller {
 			get_permalink(),
 			false
 		);
+
+		// The Pro Lightbox reads this to leave share buttons off private galleries.
+		if ( \Imagely\NGG\PrivateGalleries\Manager::shows_private_gallery( $displayed_gallery ) ) {
+			DisplayManager::add_script_data(
+				'ngg_common',
+				'galleries.gallery_' . $displayed_gallery->id() . '.ngg_private',
+				true,
+				false
+			);
+		}
 
 		$settings_instance = \Imagely\NGG\Settings\Settings::get_instance();
 		$external_defaults = $settings_instance->get( 'external_source_default_settings' );
@@ -370,8 +386,10 @@ class Controller {
 
 		if ( $lightbox->is_supported( $displayed_gallery ) ) {
 			$retval = $lightbox->code;
-			$retval = str_replace( '%GALLERY_ID%', $displayed_gallery->id(), $retval );
-			$retval = str_replace( '%GALLERY_NAME%', $displayed_gallery->id(), $retval );
+			// id() is null until the displayed gallery is stored, and str_replace() deprecates a
+			// null replacement (#1416).
+			$retval = str_replace( '%GALLERY_ID%', (string) $displayed_gallery->id(), $retval );
+			$retval = str_replace( '%GALLERY_NAME%', (string) $displayed_gallery->id(), $retval );
 
 			if ( $post && isset( $post->ID ) && $post->ID ) {
 				$retval = str_replace( '%PAGE_ID%', $post->ID, $retval );
@@ -416,11 +434,13 @@ class Controller {
 			// Once we have the image, get its dimensions.
 			if ( $image ) {
 				$dimensions = $storage->get_image_dimensions( $image, $named_size );
-				if ( $dimensions['width'] > $widest ) {
-					$widest = $dimensions['width'];
-				}
-				if ( $dimensions['height'] > $longest ) {
-					$longest = $dimensions['height'];
+				if ( $dimensions ) {
+					if ( $dimensions['width'] > $widest ) {
+						$widest = $dimensions['width'];
+					}
+					if ( $dimensions['height'] > $longest ) {
+						$longest = $dimensions['height'];
+					}
 				}
 			}
 		}
@@ -576,13 +596,24 @@ class Controller {
 		}
 
 		if ( $template_abspath ) {
-			// render the template.
-			extract( $vars );
+			// Include the template from an isolated scope so a caller-supplied variable
+			// bag cannot overwrite the path find() just validated, the buffering flag,
+			// or the string this method returns. Before this isolation a shortcode
+			// attribute literally named "template_abspath" (copied verbatim into the
+			// display-settings bag) replaced the resolved path through extract()'s
+			// default EXTR_OVERWRITE, turning the renderer into an arbitrary-file
+			// include. EXTR_SKIP protects the closure's own two parameters, so a
+			// "__ngg_target"/"__ngg_vars" attribute cannot reintroduce the overwrite.
+			$render = static function ( $__ngg_target, array $__ngg_vars ) {
+				extract( $__ngg_vars, EXTR_SKIP );
+				include $__ngg_target;
+			};
+
 			if ( $return_output ) {
 				ob_start();
 			}
 
-			include $template_abspath;
+			$render( $template_abspath, (array) $vars );
 
 			if ( $return_output ) {
 				$retval = ob_get_contents();
@@ -650,7 +681,7 @@ class Controller {
 
 		foreach ( $picture_list as &$image ) {
 			if ( isset( $image->hidden ) && $image->hidden ) {
-				$tmp          = $displayed_gallery->display_settings['number_of_columns'];
+				$tmp          = (int) $displayed_gallery->display_settings['number_of_columns'];
 				$image->style = ( $tmp > 0 ) ? 'style="width:' . floor( 100 / $tmp ) . '%;display: none;"' : 'style="display: none;"';
 			}
 		}
@@ -716,6 +747,64 @@ class Controller {
 	}
 
 	/**
+	 * Returns the 'ajax_pagination_referrer' request parameter, or an empty string unless it is an http(s) URL on
+	 * this site's own host and port, without credentials.
+	 *
+	 * The value can come from the request body and is used as the base of pagination links that ajax_pagination.js
+	 * fetches and injects into the page, so a foreign host must never be accepted. The raw value is returned so
+	 * callers keep decoding it as before; both the raw and the decoded form must pass.
+	 *
+	 * @return string
+	 */
+	public function get_pagination_referrer() {
+		$referrer = Router::get_instance()->get_parameter( 'ajax_pagination_referrer' );
+
+		if ( ! is_string( $referrer ) || '' === $referrer ) {
+			return '';
+		}
+
+		$default_ports = [
+			'http'  => 80,
+			'https' => 443,
+		];
+
+		$home        = \wp_parse_url( \home_url() );
+		$home_host   = isset( $home['host'] ) ? strtolower( $home['host'] ) : '';
+		$home_scheme = isset( $home['scheme'] ) ? strtolower( $home['scheme'] ) : '';
+		$home_port   = isset( $home['port'] ) ? (int) $home['port'] : null;
+
+		// A different port is a different origin. Compare explicit ports, treating the scheme default as none.
+		if ( isset( $default_ports[ $home_scheme ] ) && $home_port === $default_ports[ $home_scheme ] ) {
+			$home_port = null;
+		}
+
+		foreach ( [ $referrer, urldecode( $referrer ) ] as $url ) {
+			// Backslashes and control characters are normalized differently by browsers than by wp_parse_url().
+			if ( preg_match( '#[\\\\\x00-\x1f\x7f]#', $url ) ) {
+				return '';
+			}
+
+			$parts  = \wp_parse_url( $url );
+			$scheme = isset( $parts['scheme'] ) ? strtolower( $parts['scheme'] ) : '';
+			if ( ! is_array( $parts )
+				|| ! isset( $default_ports[ $scheme ] )
+				|| empty( $parts['host'] )
+				|| strtolower( $parts['host'] ) !== $home_host
+				|| isset( $parts['user'] )
+				|| isset( $parts['pass'] ) ) {
+				return '';
+			}
+
+			$port = isset( $parts['port'] ) && (int) $parts['port'] !== $default_ports[ $scheme ] ? (int) $parts['port'] : null;
+			if ( $port !== $home_port ) {
+				return '';
+			}
+		}
+
+		return $referrer;
+	}
+
+	/**
 	 * Returns an url to view the displayed gallery using an alternate display type
 	 *
 	 * @param DisplayedGallery $displayed_gallery The displayed gallery object.
@@ -729,7 +818,7 @@ class Controller {
 		if ( ! $origin_url
 		&& ! empty( $displayed_gallery->display_settings['original_display_type'] )
 		&& ! empty( $_SERVER['NGG_ORIG_REQUEST_URI'] ) ) {
-			$origin_url = Router::sanitize_request_uri_for_routing( $_SERVER['NGG_ORIG_REQUEST_URI'] );
+			$origin_url = Router::sanitize_request_uri_for_routing( $_SERVER['NGG_ORIG_REQUEST_URI'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- sanitize_request_uri_for_routing() unslashes and sanitizes; sanitize_text_field() would strip percent-encoded octets and break routing.
 		}
 
 		$url = $origin_url ? $origin_url : $app->get_app_url( false, true );
@@ -902,7 +991,7 @@ class Controller {
 	/**
 	 * Deletes duplicate display types.
 	 *
-	 * @param $name
+	 * @param string $name Display type name.
 	 */
 	public function delete_duplicates( $name ) {
 		$mapper  = DisplayTypeMapper::get_instance();
@@ -981,5 +1070,30 @@ class Controller {
 
 	public function get_default_settings() {
 		return [];
+	}
+
+	/**
+	 * Casts settings used in arithmetic to non-negative ints. Shortcode attributes and cleared
+	 * admin fields arrive as strings; a leading number is kept, anything else uses the default.
+	 *
+	 * @param DisplayedGallery $displayed_gallery Displayed gallery.
+	 * @param string[]         $keys              Setting keys to cast.
+	 */
+	public function cast_numeric_settings( $displayed_gallery, array $keys ) {
+		$defaults = $this->get_default_settings();
+		$settings = (array) $displayed_gallery->display_settings;
+
+		foreach ( $keys as $key ) {
+			$fallback = $defaults[ $key ] ?? 0;
+			$value    = isset( $settings[ $key ] ) && is_scalar( $settings[ $key ] ) ? $settings[ $key ] : $fallback;
+
+			if ( is_string( $value ) && ! is_numeric( $value ) ) {
+				$value = preg_match( '/\A\s*[+-]?\d+/', $value, $matches ) ? $matches[0] : $fallback;
+			}
+
+			$settings[ $key ] = max( 0, (int) $value );
+		}
+
+		$displayed_gallery->display_settings = $settings;
 	}
 }

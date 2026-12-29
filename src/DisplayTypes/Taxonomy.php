@@ -128,9 +128,8 @@ class Taxonomy extends ParentController {
 			// get_option( 'page_on_front' )) matches ID 0 whenever a site has
 			// show_on_front=page with no page_on_front set — a common, valid Reading-settings
 			// state — sending every /ngg_tag/{slug}/ request back to the homepage.
-			// Util\Router::restore_request_uri() already removes core's own
-			// template_redirect hook for redirect_canonical() and calls it directly instead,
-			// so cancel it via the 'redirect_canonical' filter rather than remove_action().
+			// Cancel it via the 'redirect_canonical' filter rather than remove_action(), so
+			// the other redirects redirect_canonical() makes for this url still run.
 			// Only the page_on_front redirect (target === home_url( '/' )) is cancelled —
 			// trailing-slash and www/non-www normalisation for this URL must still fire.
 			add_filter( 'redirect_canonical', [ $this, 'cancel_page_on_front_redirect' ] );

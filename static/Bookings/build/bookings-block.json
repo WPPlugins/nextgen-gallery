@@ -1,0 +1,35 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "imagely/bookings",
+	"title": "Imagely Bookings",
+	"category": "widgets",
+	"description": "Let clients book a session or a mini-session slot.",
+	"keywords": ["booking", "appointment", "session", "mini session", "imagely"],
+	"textdomain": "nggallery",
+	"attributes": {
+		"display": {
+			"type": "string",
+			"enum": ["all", "type", "day"],
+			"default": "all"
+		},
+		"sessionTypeId": {
+			"type": "integer",
+			"default": 0
+		},
+		"dayHash": {
+			"type": "string",
+			"default": ""
+		},
+		"align": {
+			"type": "string",
+			"default": "wide"
+		}
+	},
+	"supports": {
+		"html": false,
+		"align": ["wide", "full"],
+		"reusable": true,
+		"multiple": true
+	}
+}

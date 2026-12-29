@@ -2,8 +2,10 @@
 
 namespace Imagely\NGG\IGW;
 
+use Imagely\NGG\DataMappers\DisplayType as DisplayTypeMapper;
 use Imagely\NGG\DataStorage\Manager as StorageManager;
 use Imagely\NGG\Display\StaticAssets;
+use Imagely\NGG\Util\Security;
 use Imagely\NGG\Util\URL;
 
 /**
@@ -39,6 +41,7 @@ class BlockManager {
 		add_action( 'init', [ $this, 'register_blocks' ] );
 		add_action( 'enqueue_block_editor_assets', [ $this, 'enqueue_post_thumbnails' ], 1 );
 		add_action( 'enqueue_block_editor_assets', [ $this, 'enqueue_gallery_conversion' ], 10 );
+		add_action( 'enqueue_block_editor_assets', [ $this, 'add_legacy_block_editor_data' ], 10 );
 		add_action( 'enqueue_block_assets', [ $this, 'ngg_enqueue_block_assets' ] );
 
 		// Adds NextGEN thumbnail support to all posts with 'thumbnail' support by adding a field for posts/pages to
@@ -147,6 +150,17 @@ class BlockManager {
 
 		register_block_type( 'imagely/main-block', $media_metadata );
 
+		/**
+		 * Filters whether the legacy gallery block is offered in the block inserter.
+		 *
+		 * Sites that have moved to the Imagely block can return false so the legacy
+		 * block cannot be picked by accident. The block type stays registered either
+		 * way, so placements already in post content keep rendering and stay editable.
+		 *
+		 * @param bool $show_in_inserter Whether to offer the legacy block.
+		 */
+		$show_legacy_block_in_inserter = (bool) \apply_filters( 'ngg_show_legacy_block_in_inserter', true );
+
 		// Register legacy block only for existing installations
 		if ( $this->is_existing_installation() ) {
 			$legacy_block_asset_file = NGG_PLUGIN_DIR . '/static/IGW/Block/build/block.asset.php';
@@ -189,8 +203,58 @@ class BlockManager {
 			$legacy_metadata['editor_script_handles'] = [ 'imagely-nextgen-gallery-legacy-editor-script' ];
 			$legacy_metadata['editor_style_handles']  = [ 'imagely-nextgen-gallery-editor-style' ];
 
+			if ( ! $show_legacy_block_in_inserter ) {
+				$legacy_metadata['supports']             = isset( $legacy_metadata['supports'] ) ? (array) $legacy_metadata['supports'] : [];
+				$legacy_metadata['supports']['inserter'] = false;
+			}
+
 			register_block_type( 'imagely/nextgen-gallery', $legacy_metadata );
 		}
+	}
+
+	/**
+	 * Gives the legacy block what its placeholder needs besides the gallery titles (#1121).
+	 *
+	 * - displayTypes: display type titles keyed by name and by alias, so naming the display
+	 *   type a shortcode uses needs no REST request per block.
+	 * - canReadUnownedGalleries: /galleries/batch leaves out both deleted galleries and
+	 *   galleries the user may not read; only a user who may read every gallery can take a
+	 *   missing id as "not found".
+	 *
+	 * Runs only on block editor screens, and only where the legacy block is registered.
+	 *
+	 * @return void
+	 */
+	public function add_legacy_block_editor_data() {
+		$handle = 'imagely-nextgen-gallery-legacy-editor-script';
+		if ( ! \wp_script_is( $handle, 'registered' ) ) {
+			return;
+		}
+
+		$titles = [];
+		foreach ( (array) DisplayTypeMapper::get_instance()->find_all() as $display_type ) {
+			if ( empty( $display_type->name ) || empty( $display_type->title ) ) {
+				continue;
+			}
+			$title                         = (string) $display_type->title;
+			$titles[ $display_type->name ] = $title;
+			foreach ( (array) $display_type->aliases as $alias ) {
+				if ( is_string( $alias ) && '' !== $alias && ! isset( $titles[ $alias ] ) ) {
+					$titles[ $alias ] = $title;
+				}
+			}
+		}
+
+		$flags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
+		\wp_add_inline_script(
+			$handle,
+			'window.add_ngg_gallery_block_i18n = window.add_ngg_gallery_block_i18n || {};'
+			. 'window.add_ngg_gallery_block_i18n.canReadUnownedGalleries = '
+			. \wp_json_encode( Security::is_allowed( 'nextgen_edit_gallery_unowned' ) ) . ';'
+			. 'window.add_ngg_gallery_block_i18n.displayTypes = '
+			. \wp_json_encode( (object) $titles, $flags ) . ';',
+			'before'
+		);
 	}
 
 	/**
@@ -260,7 +324,35 @@ class BlockManager {
 			\delete_post_thumbnail( $post->ID );
 			$storage->delete_from_media_library( $target->ngg_post_thumbnail );
 		} else {
-			// Was it added?
+			// Was it added? Apply the two checks nggPostThumbnail::ajax_set_post_thumbnail() has
+			// always applied to this same operation. Reaching this hook only proves core let the
+			// caller save the post; the id names a NextGEN image, and setting it copies that
+			// image into the uploads tree and publishes it at a public URL, so edit_post alone is
+			// not enough - a stock Contributor would otherwise reach gallery content they have no
+			// capability for, and the endpoint doubles as an id oracle for it.
+			//
+			// The removal branch above stays ungated, as it does in the legacy handler: it only
+			// clears post meta on a post the caller may already edit.
+			if ( ! current_user_can( 'edit_post', $post->ID )
+				|| ! Security::is_allowed( 'NextGEN Attach Interface' ) ) {
+				// Logged because this is the one twin that can report nothing: the XML-RPC method
+				// returns IXR_Error and the legacy AJAX handler dies '-1', but a rest_insert_*
+				// callback returns void, so the post saves 200 and the dropped featured image is
+				// invisible to the editor. The picker script is enqueued for every block-editor
+				// user while the capability ships to administrator only, so a legitimate Editor
+				// can land here.
+				$storage->log_path_refusal(
+					sprintf(
+						'NextGEN Gallery: refused to set NextGEN image #%1$d as the featured image of post #%2$d - user #%3$d lacks edit_post or "NextGEN Attach Interface".',
+						(int) $target->ngg_post_thumbnail,
+						(int) $post->ID,
+						(int) get_current_user_id()
+					),
+					StorageManager::REFUSAL_ATTACH_IMAGE
+				);
+				return;
+			}
+
 			$storage->set_post_thumbnail( $post->ID, $target->ngg_post_thumbnail );
 		}
 	}

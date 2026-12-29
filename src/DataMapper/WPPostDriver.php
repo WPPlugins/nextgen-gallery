@@ -385,16 +385,21 @@ class WPPostDriver extends DriverBase {
 	}
 
 	/**
-	 * Flush and update all postmeta for a particular post
+	 * Writes an entity's properties to its post's meta, changing only the keys that differ.
 	 *
-	 * @param int $post_id
+	 * After the call the post's meta is exactly the entity's properties minus $omit and the
+	 * posts-table columns: one row per key, arrays and objects through Serializable::serialize().
+	 * Keys whose stored value already matches are left alone, so saving an unchanged entity
+	 * issues no write at all; a changed key is rewritten, a key the entity no longer has is
+	 * deleted. Earlier versions deleted every row of the post and re-inserted them all on each
+	 * save. #551.
+	 *
+	 * @param int          $post_id Post ID.
+	 * @param object|array $entity  Entity whose properties become meta values.
+	 * @param string|array $omit    Property names not to store as meta.
+	 * @return bool Whether any row was deleted or inserted.
 	 */
 	public function _flush_and_update_postmeta( $post_id, $entity, $omit = [] ) {
-		// We need to insert post meta data for each property
-		// Unfortunately, that means flushing all existing postmeta
-		// and then inserting new values. Depending on the number of
-		// properties, this could be slow. So, we directly access the database.
-		global $wpdb;
 		if ( ! is_array( $omit ) ) {
 			$omit = [ $omit ];
 		}
@@ -402,27 +407,165 @@ class WPPostDriver extends DriverBase {
 		// By default, we omit creating meta values for columns in the posts table.
 		$omit = array_merge( $omit, $this->_table_columns );
 
-		// Delete the existing meta values.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE post_id = %s", $post_id ) );
+		return self::sync_postmeta( $post_id, $entity, $omit, $this->get_object_name() );
+	}
 
-		// Create query for new meta values.
-		$sql_parts = [];
+	/**
+	 * Makes a post's meta exactly match an entity's properties, writing only the differences.
+	 *
+	 * Shared by this driver and the legacy POPE C_CustomPost_DataMapper_Driver. The queries go
+	 * straight to $wpdb, as they always have: the metadata API would maybe_serialize() values
+	 * that look serialized and unslash backslashes, and the extras columns of the image, gallery
+	 * and album tables are read back by a raw join on wp_postmeta, so the stored strings must
+	 * stay byte-for-byte what earlier versions wrote.
+	 *
+	 * @param int          $post_id     Post ID.
+	 * @param object|array $entity      Entity whose properties become meta values.
+	 * @param array        $omit        Property names not to store as meta.
+	 * @param string       $object_name The mapper's object name (post type).
+	 * @return bool Whether any row was deleted or inserted.
+	 */
+	public static function sync_postmeta( $post_id, $entity, $omit, $object_name ) {
+		global $wpdb;
+
+		$post_id = (int) $post_id;
+		if ( $post_id <= 0 ) {
+			return false;
+		}
+
+		$values = [];
 		foreach ( $entity as $key => $value ) {
 			// phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
 			if ( in_array( $key, $omit ) ) {
 				continue;
 			}
-			if ( is_array( $value ) || is_object( $value ) ) {
-				$value = Serializable::serialize( $value );
-			}
-			$sql_parts[] = $wpdb->prepare( '(%s, %s, %s)', $post_id, $key, $value );
+			$values[ $key ] = self::to_meta_value( $value );
 		}
 
-		// The following $sql_parts is already sent through $wpdb->prepare() -- look directly above this line
-		//
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
-		$wpdb->query( "INSERT INTO {$wpdb->postmeta} (post_id, meta_key, meta_value) VALUES " . implode( ',', $sql_parts ) );
+		/**
+		 * Filters the meta values a NextGEN data mapper stores for one of its posts.
+		 *
+		 * Runs on every save of an entity kept in a custom post: display types, displayed
+		 * galleries, the "extras" post of every image, gallery and album, and the posts of
+		 * add-ons that use the same driver (NextGEN Pro orders, coupons, pricelists, ...).
+		 *
+		 * The returned array is the post's complete meta after the save: add a key to store it,
+		 * remove one to keep it off the post (a key that is already stored is deleted, like any
+		 * property the entity no longer has). Keys whose value did not change are not written.
+		 * Values are the strings stored in meta_value; an array or object you return is encoded
+		 * with \Imagely\NGG\Util\Serializable::serialize(), any other scalar is cast to string,
+		 * and anything else is stored as an empty string. Return a non-array to leave the values
+		 * unfiltered.
+		 *
+		 * @since 4.8.2
+		 *
+		 * @param array<string,string> $values      Meta key => stored value.
+		 * @param object|array         $entity      The entity being saved.
+		 * @param int                  $post_id     ID of the post the meta belongs to.
+		 * @param string               $object_name The mapper's object name (post type).
+		 */
+		$filtered = apply_filters( 'ngg_datamapper_postmeta_values', $values, $entity, $post_id, $object_name );
+		if ( is_array( $filtered ) ) {
+			$values = [];
+			foreach ( $filtered as $key => $value ) {
+				$values[ $key ] = self::to_meta_value( $value );
+			}
+		}
+
+		// Read the stored rows straight from the table: the 'post_meta' object cache may lag behind
+		// direct writes, and a stale "unchanged" verdict would silently drop a write.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( "SELECT meta_id, meta_key, meta_value FROM {$wpdb->postmeta} WHERE post_id = %d", $post_id )
+		);
+
+		$delete_ids = [];
+		$insert     = [];
+		$stored     = [];
+		$flushed    = false;
+
+		if ( ! is_array( $rows ) || '' !== (string) $wpdb->last_error ) {
+			// The read failed, so the stored rows are unknown and inserting the "new" keys could
+			// duplicate them. Fall back to replacing the whole set, as earlier versions always did.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE post_id = %d", $post_id ) );
+			$rows    = [];
+			$flushed = true;
+		}
+
+		foreach ( $rows as $row ) {
+			$stored[ $row->meta_key ][] = $row;
+		}
+
+		foreach ( $stored as $key => $key_rows ) {
+			if ( ! array_key_exists( $key, $values ) ) {
+				// No longer a property (or excluded by the filter): drop every row of the key.
+				foreach ( $key_rows as $row ) {
+					$delete_ids[] = (int) $row->meta_id;
+				}
+				continue;
+			}
+
+			// Unchanged: exactly one row holding exactly this string. Strict comparison, so that
+			// "1e1" and "10" or "0" and "" are told apart.
+			if ( 1 === count( $key_rows ) && $key_rows[0]->meta_value === $values[ $key ] ) {
+				continue;
+			}
+
+			// Changed, or duplicated by someone else: replace all of the key's rows with one.
+			foreach ( $key_rows as $row ) {
+				$delete_ids[] = (int) $row->meta_id;
+			}
+			$insert[ $key ] = $values[ $key ];
+		}
+
+		foreach ( $values as $key => $value ) {
+			if ( ! array_key_exists( $key, $stored ) ) {
+				$insert[ $key ] = $value;
+			}
+		}
+
+		if ( $delete_ids ) {
+			$placeholders = implode( ',', array_fill( 0, count( $delete_ids ), '%d' ) );
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE meta_id IN ({$placeholders})", $delete_ids ) );
+		}
+
+		if ( $insert ) {
+			$sql_parts = [];
+			foreach ( $insert as $key => $value ) {
+				$sql_parts[] = $wpdb->prepare( '(%d, %s, %s)', $post_id, (string) $key, $value );
+			}
+
+			// Every tuple in $sql_parts went through $wpdb->prepare() directly above.
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->query( "INSERT INTO {$wpdb->postmeta} (post_id, meta_key, meta_value) VALUES " . implode( ',', $sql_parts ) );
+		}
+
+		// The queries above bypass the metadata API, leaving a stale 'post_meta' cache. A later
+		// update_post_meta() would compare against it, see no change and skip the write. Cleared
+		// on every save, as earlier versions did, so a cache made stale by someone else's direct
+		// write is not kept either; it costs no query.
+		wp_cache_delete( $post_id, 'post_meta' );
+
+		return $flushed || $delete_ids || $insert;
+	}
+
+	/**
+	 * Converts a property value to the string stored in meta_value.
+	 *
+	 * Matches what $wpdb->prepare( '%s' ) made of the raw value in earlier versions: arrays and
+	 * objects are serialized, true is '1', false and null are ''.
+	 *
+	 * @param mixed $value Property value.
+	 * @return string
+	 */
+	public static function to_meta_value( $value ) {
+		if ( is_array( $value ) || is_object( $value ) ) {
+			return Serializable::serialize( $value );
+		}
+
+		return is_scalar( $value ) ? (string) $value : '';
 	}
 
 	/**
@@ -509,7 +652,7 @@ class WPPostDriver extends DriverBase {
 	 * Ensure that the query args are set. We need to do this in case a third-party
 	 * plugin overrides our query.
 	 *
-	 * @param $query
+	 * @param \WP_Query $query
 	 */
 	public function set_query_args( $query ) {
 		if ( $query->get( 'datamapper' ) ) {
@@ -601,6 +744,19 @@ class WPPostDriver extends DriverBase {
 		// Avoid pre_replace deprecation exception on sanitize_mime_type() by ensuring mime type is not null.
 		if ( is_null( $post->post_mime_type ) ) {
 			$post->post_mime_type = '';
+		}
+
+		// Preserve the existing author when updating an existing post. wp_insert_post() defaults an
+		// absent post_author to the current user even on an update, so every save of an entity's
+		// backing post silently rewrote its author to whoever performed the save. Album ownership is
+		// derived from exactly this field (AlbumREST::current_user_can_manage_album()), so that reset
+		// transferred album ownership on every edit and locked the original author out. Only the
+		// create path (no ID) should attribute the post to the current user. #1096.
+		if ( ! empty( $post->ID ) && empty( $post->post_author ) ) {
+			$existing_post = get_post( (int) $post->ID );
+			if ( $existing_post ) {
+				$post->post_author = $existing_post->post_author;
+			}
 		}
 
 		// TODO: unsilence this. WordPress 3.9-beta2 is generating an error that should be corrected before its final release.

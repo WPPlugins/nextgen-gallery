@@ -2,12 +2,8 @@
 
 namespace Imagely\NGG\DataStorage;
 
-// 0.9.10 is compatible with PHP 8.0 but requires 7.2.0 as its minimum.
-if ( version_compare( phpversion(), '7.2.0', '>=' ) ) {
-	require_once NGG_PLUGIN_DIR . 'lib' . DIRECTORY_SEPARATOR . 'pel-0.9.12/autoload.php';
-} else {
-	require_once NGG_PLUGIN_DIR . 'lib' . DIRECTORY_SEPARATOR . 'pel-0.9.9/autoload.php';
-}
+// PEL 0.9.12 needs PHP 7.2+; the plugin requires 7.4 (RequirementsCheck stops loading below it).
+require_once NGG_PLUGIN_DIR . 'lib' . DIRECTORY_SEPARATOR . 'pel-0.9.12/autoload.php';
 
 use Imagely\NGG\Display\I18N;
 use lsolesen\pel\PelDataWindow;
@@ -120,6 +116,7 @@ class EXIFWriter {
 			$retval = [
 				'exif' => $exif,
 				'iptc' => null,
+				'icc'  => self::read_icc_segments( $filename ),
 			];
 
 			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
@@ -336,6 +333,97 @@ class EXIFWriter {
 	}
 
 	/**
+	 * Collects the ICC colour profile APP2 segments of a JPEG, in order.
+	 *
+	 * A profile larger than 64KB is split across several APP2 chunks. Each is returned
+	 * whole (marker, length and payload) so it can be written back byte for byte.
+	 *
+	 * @param string $filename Path to the JPEG file.
+	 * @return string Concatenated segments, or an empty string when there is no profile.
+	 */
+	public static function read_icc_segments( $filename ) {
+		// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.WP.AlternativeFunctions.file_system_operations_fread, WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$handle = is_readable( $filename ) ? @fopen( $filename, 'rb' ) : false;
+		if ( ! $handle ) {
+			return '';
+		}
+
+		$icc = '';
+
+		try {
+			if ( "\xFF\xD8" !== fread( $handle, 2 ) ) {
+				return '';
+			}
+
+			for ( $i = 0; $i < self::MAX_MARKERS; $i++ ) {
+				$header = (string) fread( $handle, 4 );
+				if ( 4 !== strlen( $header ) || "\xFF" !== $header[0] ) {
+					break;
+				}
+
+				$marker = ord( $header[1] );
+				// Header segments end at SOS; only APPn markers (and COM) precede it.
+				if ( $marker < PelJpegMarker::APP0 || $marker > PelJpegMarker::COM ) {
+					break;
+				}
+
+				$length = unpack( 'n', substr( $header, 2, 2 ) )[1] - 2;
+				if ( $length < 0 ) {
+					break;
+				}
+
+				if ( PelJpegMarker::APP2 === $marker && $length >= 12 ) {
+					$payload = (string) fread( $handle, $length );
+					if ( strlen( $payload ) !== $length ) {
+						break;
+					}
+					if ( 0 === strncmp( $payload, "ICC_PROFILE\0", 12 ) ) {
+						$icc .= $header . $payload;
+					}
+				} elseif ( $length > 0 && -1 === fseek( $handle, $length, SEEK_CUR ) ) {
+					break;
+				}
+			}
+		} finally {
+			fclose( $handle );
+		}
+		// phpcs:enable WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.WP.AlternativeFunctions.file_system_operations_fread, WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+		return $icc;
+	}
+
+	/**
+	 * Inserts ICC profile APP2 segments into a JPEG, after its leading APP0/APP1 segments.
+	 *
+	 * Does nothing when the file already carries an ICC profile.
+	 *
+	 * @param string $filename Path to the JPEG file.
+	 * @param string $icc      Segments as returned by read_icc_segments().
+	 * @return bool True when the profile was written.
+	 */
+	public static function write_icc_segments( $filename, $icc ) {
+		if ( ! self::is_jpeg_file( $filename ) || '' === $icc || ! is_readable( $filename ) ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$contents = @file_get_contents( $filename );
+		if ( ! $contents || "\xFF\xD8" !== substr( $contents, 0, 2 ) || '' !== self::read_icc_segments( $filename ) ) {
+			return false;
+		}
+
+		$pos = 2;
+		$max = strlen( $contents );
+		while ( $pos + 4 <= $max && "\xFF" === $contents[ $pos ] && in_array( ord( $contents[ $pos + 1 ] ), [ PelJpegMarker::APP0, PelJpegMarker::APP1 ], true ) ) {
+			$pos += 2 + unpack( 'n', substr( $contents, $pos + 2, 2 ) )[1];
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		return false !== file_put_contents( $filename, substr( $contents, 0, $pos ) . $icc . substr( $contents, $pos ) );
+	}
+
+	/**
 	 * Writes EXIF and IPTC metadata to a JPEG file.
 	 *
 	 * @param string $filename Path to the JPEG file.
@@ -366,9 +454,17 @@ class EXIFWriter {
 			$new_image->saveFile( $filename );
 
 			// Copy IPTC / APP13 to the new image and write it.
+			$written = true;
 			if ( $metadata['iptc'] ) {
-				return self::write_iptc( $filename, $metadata['iptc'] );
+				$written = self::write_iptc( $filename, $metadata['iptc'] );
 			}
+
+			// Restore the ICC colour profile (APP2) GD dropped when it re-encoded the image.
+			if ( ! empty( $metadata['icc'] ) ) {
+				self::write_icc_segments( $filename, $metadata['icc'] );
+			}
+
+			return $written;
 		} catch ( PelInvalidArgumentException $exception ) {
 			return false;
 		} catch ( PelInvalidDataException $exception ) {

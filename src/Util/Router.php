@@ -103,16 +103,9 @@ class Router {
 	 * Registers router hooks.
 	 */
 	public function register_hooks() {
+		// Core's wp_old_slug_redirect() and redirect_canonical() conflict with NGG's routed urls; they are
+		// unhooked for those requests only, in restore_request_uri().
 		\add_action( 'template_redirect', [ $this, 'restore_request_uri' ], 1 );
-
-		// These two things cause conflicts in NGG. So we temporarily disable them and then reactivate them, if they
-		// were used, in the restore_request_uri() method.
-		if ( \has_action( 'template_redirect', 'wp_old_slug_redirect' ) ) {
-			\remove_action( 'template_redirect', 'wp_old_slug_redirect' );
-		}
-		if ( \has_action( 'template_redirect', 'redirect_canonical' ) ) {
-			\remove_action( 'template_redirect', 'redirect_canonical' );
-		}
 
 		\add_action( 'the_post', [ $this, 'fix_page_parameter' ] );
 	}
@@ -120,25 +113,43 @@ class Router {
 	/**
 	 * When WordPress sees a url like http://foobar.com/nggallery/page/2/, it thinks that it is an
 	 * invalid url. Therefore, we modify the request uri before WordPress parses the request, and then
-	 * restore the request uri afterwards
+	 * restore the request uri afterwards.
+	 *
+	 * Core's redirect_canonical() and wp_old_slug_redirect() stay on template_redirect at the priority
+	 * core gave them, so other plugins that serve a virtual file or remove them first keep working
+	 * (GitHub #1347). They are only unhooked here, before they run, for urls NGG routed and for the
+	 * integrations that turn them off (Router::$use_canonical_redirect, Router::$use_old_slugs).
 	 */
 	public function restore_request_uri() {
-		if ( isset( $_SERVER['NGG_ORIG_REQUEST_URI'] ) ) {
-			$request_uri                    = self::sanitize_request_uri_for_routing( $_SERVER['NGG_ORIG_REQUEST_URI'] );
+		$routed = isset( $_SERVER['NGG_ORIG_REQUEST_URI'] );
+
+		if ( $routed || ! self::$use_old_slugs ) {
+			self::remove_core_redirect( 'wp_old_slug_redirect' );
+		}
+		if ( $routed || ! self::$use_canonical_redirect ) {
+			self::remove_core_redirect( 'redirect_canonical' );
+		}
+
+		if ( $routed ) {
+			$request_uri                    = self::sanitize_request_uri_for_routing( $_SERVER['NGG_ORIG_REQUEST_URI'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- sanitize_request_uri_for_routing() unslashes and sanitizes; sanitize_text_field() would strip percent-encoded octets and break routing.
 			$_SERVER['REQUEST_URI']         = $request_uri;
 			$_SERVER['HTTP_X_ORIGINAL_URL'] = $request_uri;
 			$_SERVER['UNENCODED_URL']       = $request_uri;
 			if ( isset( $_SERVER['ORIG_PATH_INFO'] ) ) {
-				$_SERVER['PATH_INFO'] = self::sanitize_request_uri_for_routing( $_SERVER['ORIG_PATH_INFO'] );
+				$_SERVER['PATH_INFO'] = self::sanitize_request_uri_for_routing( $_SERVER['ORIG_PATH_INFO'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- sanitize_request_uri_for_routing() unslashes and sanitizes; sanitize_text_field() would strip percent-encoded octets and break routing.
 			}
-		} else {
-			// This is the proper behavior, but it causes problems with WPML.
-			if ( self::$use_old_slugs ) {
-				\wp_old_slug_redirect();
-			}
-			if ( self::$use_canonical_redirect ) {
-				\redirect_canonical();
-			}
+		}
+	}
+
+	/**
+	 * Removes one of core's template_redirect callbacks at whatever priority it is hooked.
+	 *
+	 * @param string $callback Core function name.
+	 */
+	protected static function remove_core_redirect( $callback ) {
+		$priority = \has_action( 'template_redirect', $callback );
+		if ( false !== $priority ) {
+			\remove_action( 'template_redirect', $callback, $priority );
 		}
 	}
 
@@ -321,8 +332,11 @@ class Router {
 		}
 
 		// If there's a slug, we can assume everything after is a parameter,
-		// even if it's not in our desired format.
-		$retval = preg_replace( '#' . $slug . '.*$#', '', $retval );
+		// even if it's not in our desired format. Matched as a whole path
+		// segment; without a slug there is nothing to anchor to.
+		if ( '' !== $slug ) {
+			$retval = preg_replace( '#' . $slug . '(/.*)?$#', '', $retval );
+		}
 
 		if ( ! $retval ) {
 			$retval = '/';
@@ -507,6 +521,46 @@ class Router {
 	}
 
 	/**
+	 * Determines whether the current request targets the REST API.
+	 *
+	 * Runs before WordPress defines REST_REQUEST, so the URL prefix and the
+	 * plain-permalink query var are the checks that actually fire.
+	 *
+	 * @return bool
+	 */
+	public static function is_rest_request() {
+		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ! empty( $_GET['rest_route'] ) ) {
+			return true;
+		}
+
+		$prefix = function_exists( 'rest_get_url_prefix' ) ? rest_get_url_prefix() : 'wp-json';
+		$prefix = is_string( $prefix ) ? trim( $prefix, '/' ) : '';
+		if ( '' === $prefix ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$uri  = isset( $_SERVER['REQUEST_URI'] ) ? self::sanitize_request_uri_for_routing( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+		$path = wp_parse_url( $uri, PHP_URL_PATH );
+		if ( ! is_string( $path ) || '' === $path ) {
+			return false;
+		}
+
+		// WordPress routes to REST only when the prefix is the path's first
+		// segment, so compare relative to the site root (subdirectories included).
+		$home_path = untrailingslashit( (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
+		$relative  = $home_path && 0 === strpos( $path, $home_path ) ? substr( $path, strlen( $home_path ) ) : $path;
+		$relative  = '/' . ltrim( $relative, '/' );
+
+		return 0 === strpos( $relative, "/{$prefix}/" ) || $relative === "/{$prefix}";
+	}
+
+	/**
 	 * Prepares REQUEST_URI (or path) for routing. Do not use sanitize_text_field():
 	 * WordPress _sanitize_text_fields() strips percent-encoded octets (e.g. %20),
 	 * corrupting path segments (brick%20store becomes brickstore).
@@ -541,7 +595,7 @@ class Router {
 	 * @return string|null
 	 */
 	public function get_querystring() {
-		return isset( $_SERVER['QUERY_STRING'] ) ? self::sanitize_request_uri_for_routing( $_SERVER['QUERY_STRING'] ) : null;
+		return isset( $_SERVER['QUERY_STRING'] ) ? self::sanitize_request_uri_for_routing( $_SERVER['QUERY_STRING'] ) : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- sanitize_request_uri_for_routing() unslashes and sanitizes; sanitize_text_field() would strip percent-encoded octets and break routing.
 	}
 
 	/**
@@ -561,11 +615,11 @@ class Router {
 	 */
 	public function get_request_uri( $with_params = true ) {
 		if ( ! empty( $_SERVER['NGG_ORIG_REQUEST_URI'] ) ) {
-			$retval = self::sanitize_request_uri_for_routing( $_SERVER['NGG_ORIG_REQUEST_URI'] );
+			$retval = self::sanitize_request_uri_for_routing( $_SERVER['NGG_ORIG_REQUEST_URI'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- sanitize_request_uri_for_routing() unslashes and sanitizes; sanitize_text_field() would strip percent-encoded octets and break routing.
 		} elseif ( ! empty( $_SERVER['PATH_INFO'] ) ) {
-			$retval = self::sanitize_request_uri_for_routing( $_SERVER['PATH_INFO'] );
+			$retval = self::sanitize_request_uri_for_routing( $_SERVER['PATH_INFO'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- sanitize_request_uri_for_routing() unslashes and sanitizes; sanitize_text_field() would strip percent-encoded octets and break routing.
 		} else {
-			$retval = isset( $_SERVER['REQUEST_URI'] ) ? self::sanitize_request_uri_for_routing( $_SERVER['REQUEST_URI'] ) : '';
+			$retval = isset( $_SERVER['REQUEST_URI'] ) ? self::sanitize_request_uri_for_routing( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- sanitize_request_uri_for_routing() unslashes and sanitizes; sanitize_text_field() would strip percent-encoded octets and break routing.
 		}
 
 		// Remove the querystring.

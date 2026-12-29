@@ -52,7 +52,9 @@ class LicenseREST {
 
 		// Extract product level from verification
 		$product = $verification_result['level'];
-		$status  = $verification_result['status'];
+
+		// Save the key before installing, so the premium plugin finds it as soon as it loads.
+		LicenseHelper::store_license( $license_key, $verification_result );
 
 		// Check if the product is already active
 		$current_level = LicenseHelper::get_license_type();
@@ -72,16 +74,11 @@ class LicenseREST {
 		}
 
 		// Check if the product is installed but not activated
-		$plugin_basenames = [
-			'pro'     => 'nextgen-gallery-pro/nggallery-pro.php',
-			'plus'    => 'nextgen-gallery-plus/nggallery-plus.php',
-			'starter' => 'nextgen-gallery-starter/nggallery-starter.php',
-		];
+		$plugin_basename = LicenseHelper::get_installed_product_basename( $product );
 
-		if ( LicenseHelper::is_product_installed( $product ) ) {
+		if ( false !== $plugin_basename ) {
 			// Plugin is installed but not active - just activate it
-			$plugin_basename = $plugin_basenames[ $product ];
-			$activate        = activate_plugin( $plugin_basename, false, false, true );
+			$activate = activate_plugin( $plugin_basename, false, false, true );
 
 			if ( is_wp_error( $activate ) ) {
 				return $activate;

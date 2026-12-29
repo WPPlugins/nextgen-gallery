@@ -31,7 +31,8 @@ class nggAdmin {
 				if ( isset( $info['extension'] ) ) {
 					// phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
 					if ( in_array( strtolower( $info['extension'] ), $ext ) ) {
-						if ( ! seems_utf8( $file ) ) {
+						// phpcs:ignore WordPress.WP.DeprecatedFunctions.seems_utf8Found -- Fallback for WP < 6.9, where wp_is_valid_utf8() does not exist.
+						if ( ! ( function_exists( 'wp_is_valid_utf8' ) ? wp_is_valid_utf8( $file ) : seems_utf8( $file ) ) ) {
 							$file = mb_convert_encoding( $file, 'UTF-8', 'ISO-8859-1' );
 						}
 
@@ -43,6 +44,32 @@ class nggAdmin {
 			closedir( $handle );
 		}
 		sort( $files );
+
+		// Image optimizers (Imagify, EWWW, WebP Express, ShortPixel) write a WebP or AVIF copy next
+		// to each original, as "photo.jpg.webp" or "photo.webp". Importing those duplicates every
+		// image, so leave out a copy whose original sits in the same folder. #145.
+		$names = array_flip( array_map( 'strtolower', $files ) );
+		$files = array_values(
+			array_filter(
+				$files,
+				function ( $file ) use ( $names ) {
+					$info = \Imagely\NGG\Display\I18N::mb_pathinfo( strtolower( $file ) );
+					if ( ! in_array( $info['extension'], [ 'webp', 'avif' ], true ) ) {
+						return true;
+					}
+					if ( isset( $names[ $info['filename'] ] ) ) {
+						return false;
+					}
+					foreach ( [ 'jpg', 'jpeg', 'png', 'gif' ] as $original_extension ) {
+						if ( isset( $names[ $info['filename'] . '.' . $original_extension ] ) ) {
+							return false;
+						}
+					}
+					return true;
+				}
+			)
+		);
+
 		return ( $files );
 	}
 
@@ -50,11 +77,14 @@ class nggAdmin {
 	 * Creates or recreates a thumbnail
 	 *
 	 * @class nggAdmin
-	 * @param object|int $image Contain all information about the image or the id
+	 * @param object|int   $image Contain all information about the image or the id
+	 * @param integer      $width optional, falls back to the saved thumbnail width
+	 * @param integer      $height optional, falls back to the saved thumbnail height
+	 * @param boolean|null $crop optional, falls back to the saved fixed-dimension setting
 	 * @return string result code
 	 * @since v1.0.0
 	 */
-	public static function create_thumbnail( $image ) {
+	public static function create_thumbnail( $image, $width = 0, $height = 0, $crop = null ) {
 
 		if ( is_object( $image ) ) {
 			if ( isset( $image->id ) ) {
@@ -70,6 +100,19 @@ class nggAdmin {
 			'watermark'  => false,
 			'reflection' => false,
 		];
+
+		// One-off dimensions travel as params, so a caller never has to write them to
+		// the site-wide options to get a single thumbnail at a different size.
+		if ( $width > 0 ) {
+			$params['width'] = (int) $width;
+		}
+		if ( $height > 0 ) {
+			$params['height'] = (int) $height;
+		}
+		if ( null !== $crop ) {
+			$params['crop'] = (bool) $crop;
+		}
+
 		$result = $storage->generate_thumbnail( $image, $params );
 
 		if ( ! $result ) {
@@ -166,7 +209,8 @@ class nggAdmin {
 			$meta = new nggMeta( $image );
 			$exif = $meta->get_EXIF();
 
-			if ( isset( $exif['Orientation'] ) ) {
+			// Auto-rotation is JPEG-only: only JPEGs with an orientation get a backup before being re-encoded.
+			if ( isset( $exif['Orientation'] ) && \Imagely\NGG\DataStorage\EXIFWriter::is_jpeg_file( $storage->get_image_abspath( $meta->image ) ) ) {
 
 				switch ( $exif['Orientation'] ) {
 					case 5: // vertical flip + 90 rotate right.
@@ -219,11 +263,25 @@ class nggAdmin {
 	}
 
 	/**
+	 * The message set_watermark() returns when the watermark was applied but older cached copies
+	 * of the image could not be deleted (#1236).
+	 *
+	 * Exposed so callers can tell this partial success from a failed watermark: the REST route
+	 * still clears the cache and reports it with its own error code.
+	 *
+	 * @return string
+	 */
+	public static function cached_copies_not_deleted_message() {
+		return __( 'The watermark was applied, but older cached copies of this image could not be deleted and may still show it without the watermark. Check that the web server can write to the gallery\'s cache folder.', 'nggallery' );
+	}
+
+	/**
 	 * Sets the watermark for the image
 	 *
 	 * @class nggAdmin
 	 * @param object|int $image Contain all information about the image or the id
-	 * @return string result code
+	 * @return string '1' on success, otherwise a message; cached_copies_not_deleted_message()
+	 *                when the watermark was applied but stale cached copies remain.
 	 */
 	public static function set_watermark( $image ) {
 
@@ -238,16 +296,35 @@ class nggAdmin {
 		$storage = \Imagely\NGG\DataStorage\Manager::get_instance();
 
 		// XXX NextGEN Legacy was only handling watermarks at this stage, so we're forcefully disabling all else.
+		// watermark_required: a watermark that cannot be loaded (refused path, unreachable
+		// URL, missing font) fails the operation instead of re-saving the image without one
+		// and reporting success (#1104).
 		$params = [
-			'watermark'  => true,
-			'reflection' => false,
-			'crop'       => false,
+			'watermark'          => true,
+			'watermark_required' => true,
+			'reflection'         => false,
+			'crop'               => false,
 		];
 		$result = $storage->generate_image_size( $image, 'full', $params );
 
 		if ( ! $result ) {
-			// XXX there isn't any error handling unfortunately at the moment in the generate_thumbnail functions, need a way to return proper error status.
-			return __( 'Error while applying watermark to image.', 'nggallery' );
+			$settings = \Imagely\NGG\Settings\Settings::get_instance();
+			$wm_path  = $settings->get( 'wmPath' );
+			// Name the watermark only when it is what failed; a missing or unwritable
+			// source image takes the generic message.
+			if ( 'image' === $settings->get( 'wmType' ) && is_string( $wm_path ) && '' !== $wm_path && ! \Imagely\NGG\Util\Security::load_watermark_image( $wm_path ) ) {
+				return sprintf(
+					/* translators: %s: the "Watermark Image Path" setting (a file path or URL). */
+					__( 'Could not load the watermark image from "%s". Check the Watermark Image Path in the watermark settings: use a file on this server, or an image URL this site can download.', 'nggallery' ),
+					$wm_path
+				);
+			}
+			return __( 'Error while applying watermark to image. Check that the watermark image or font in the watermark settings can be loaded.', 'nggallery' );
+		}
+
+		// Dynamic sizes cloned from the unwatermarked file would otherwise keep being served (#1236).
+		if ( ! $storage->delete_dynamic_image_sizes( $image ) ) {
+			return self::cached_copies_not_deleted_message();
 		}
 
 		// success.
@@ -292,9 +369,13 @@ class nggAdmin {
 				// save it to the database.
 				$pic_id = nggdb::add_image( $galleryID, $picture, '', $alttext );
 
+				// Only when the rotation or resize below is about to change the file (#1042).
 				if ( \Imagely\NGG\Settings\Settings::get_instance()->imgBackup && ! empty( $pic_id ) ) {
-					$storage = \Imagely\NGG\DataStorage\Manager::get_instance();
-					$storage->backup_image( $pic_id );
+					$storage   = \Imagely\NGG\DataStorage\Manager::get_instance();
+					$new_image = \Imagely\NGG\DataMappers\Image::get_instance()->find( $pic_id );
+					if ( $new_image && $storage->import_needs_backup( $new_image ) && ! $storage->backup_image( $new_image ) ) {
+						error_log( 'NextGEN Gallery: could not back up the original of image #' . $pic_id . ' before importing it; it keeps no untouched original.' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+					}
 				}
 
 				if ( ! empty( $pic_id ) ) {
@@ -373,6 +454,16 @@ class nggAdmin {
 
 				// get the caption / description field.
 				$description = empty( $meta['caption'] ) ? $image->description : $meta['caption'];
+
+				// SECURITY (#1110): IPTC title/caption are attacker-controllable file
+				// metadata and were written to nggpictures.alttext/description with a raw
+				// prepared UPDATE below, bypassing the sanitisation every other write path
+				// applies. The stored value later reaches a JS innerHTML sink in the
+				// Shutter lightbox and executes for any visitor. Run both through the same
+				// I18N sanitiser the normal admin save path (update_pictures()) uses, so an
+				// imported value is neutralised identically to a hand-edited one.
+				$alttext     = \Imagely\NGG\Display\I18N::ngg_sanitize_text_alt_title_desc( $alttext );
+				$description = \Imagely\NGG\Display\I18N::ngg_sanitize_text_alt_title_desc( $description );
 
 				// get the file date/time from exif.
 				$timestamp = $meta['timestamp'];
@@ -592,20 +683,7 @@ class nggAdmin {
 	 * @return bool $result
 	 */
 	public static function can_manage_this_gallery( $check_ID ) {
-
-		global $user_ID, $wp_roles;
-
-		// phpcs:ignore WordPress.WP.Capabilities.Unknown
-		if ( ! current_user_can( 'NextGEN Manage others gallery' ) ) {
-			// get the current user ID.
-			wp_get_current_user();
-
-			if ( $user_ID != $check_ID ) {
-				return false;
-			}
-		}
-
-		return true;
+		return \Imagely\NGG\Util\Security::can_manage_owned( $check_ID, 'nextgen_edit_gallery' );
 	}
 
 	/**

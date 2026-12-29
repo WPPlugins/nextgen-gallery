@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	die( 'No direct access allowed' );}
 ?>
 <?php if ( ! empty( $image ) ) : ?>
-	<a href="<?php echo esc_attr( $image->imageURL ); ?>"
+	<a href="<?php echo esc_url( $image->imageURL ); ?>"
 		title="<?php echo esc_attr( $image->linktitle ); ?>"
 		<?php if ( ! empty( $target ) ) { ?>
 			target="<?php echo esc_attr( $target ); ?>"<?php } ?>

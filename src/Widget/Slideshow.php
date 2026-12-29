@@ -45,11 +45,15 @@ class Slideshow extends \WP_Widget {
 
 				global $wp_registered_sidebars;
 
-				$sidebars = \wp_get_sidebars_widgets();
+				// Read the sidebars as wp_get_sidebars_widgets() does (that core function is private),
+				// without the option's 'array_version' integer.
+				$sidebars = (array) \get_option( 'sidebars_widgets', [] );
+				unset( $sidebars['array_version'] );
+				$sidebars = (array) \apply_filters( 'sidebars_widgets', $sidebars );
 				$options  = $this->get_settings();
 
 				foreach ( $sidebars as $sidebar_name => $sidebar ) {
-					if ( 'wp_inactive_widgets' === $sidebar_name || ! $sidebar ) {
+					if ( 'wp_inactive_widgets' === $sidebar_name || ! $sidebar || ! \is_array( $sidebar ) || ! isset( $wp_registered_sidebars[ $sidebar_name ] ) ) {
 						continue;
 					}
 					foreach ( $sidebar as $widget ) {
@@ -250,8 +254,8 @@ class Slideshow extends \WP_Widget {
 	/**
 	 * Renders the slideshow content.
 	 *
-	 * @param $args
-	 * @param $instance
+	 * @param array $args
+	 * @param array $instance
 	 * @return string
 	 */
 	public function render_slideshow( $args, $instance ) {

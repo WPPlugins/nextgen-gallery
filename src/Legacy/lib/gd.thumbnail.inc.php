@@ -277,18 +277,21 @@ class ngg_Thumbnail {
 	 */
 	public function destruct() {
 		if (is_resource( $this->newImage ) || $this->newImage instanceof GdImage) {
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			@imagedestroy( $this->newImage );
+			if ( PHP_VERSION_ID < 80000 ) { // imagedestroy() is a no-op since PHP 8.0 and deprecated in 8.5.
+				imagedestroy( $this->newImage );
+			}
 		}
 
 		if (is_resource( $this->oldImage ) || $this->oldImage instanceof GdImage) {
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			@imagedestroy( $this->oldImage );
+			if ( PHP_VERSION_ID < 80000 ) {
+				imagedestroy( $this->oldImage );
+			}
 		}
 
 		if (is_resource( $this->workingImage ) || $this->workingImage instanceof GdImage) {
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			@imagedestroy( $this->workingImage );
+			if ( PHP_VERSION_ID < 80000 ) {
+				imagedestroy( $this->workingImage );
+			}
 		}
 	}
 
@@ -408,7 +411,9 @@ class ngg_Thumbnail {
 		imagestring( $errImg, 3, 6, 6, 'Error:', $fgColor2 );
 		imagestring( $errImg, 3, 55, 6, $this->errmsg, $fgColor1 );
 		imagepng( $errImg );
-		imagedestroy( $errImg );
+		if ( PHP_VERSION_ID < 80000 ) {
+			imagedestroy( $errImg );
+		}
 	}
 
 	/**
@@ -620,12 +625,14 @@ class ngg_Thumbnail {
 	}
 
 	/**
-	 * Outputs the image to the screen, or saves to $name if supplied.  Quality of JPEG images can be controlled with the $quality variable
+	 * Outputs the image to the screen, or saves to $name if supplied.  Quality of JPEG and WebP images can be controlled with the $quality variable
 	 *
 	 * @param int    $quality
 	 * @param string $name
 	 */
 	public function show( $quality = 100, $name = '' ) {
+		// Unclamped, a negative estimate raises a PHP 8 ValueError in ImageJpeg(). See #862.
+		$quality = max( -1, min( 100, (int) $quality ) );
 		switch ($this->format) {
 			case 'GIF':
 				if ($name != '') {
@@ -655,19 +662,22 @@ class ngg_Thumbnail {
 				}
 				break;
 			case 'WEBP':
+				// Without $quality GD writes WebP at its own default of 80, ignoring imgQuality. See #1044.
+				// A non-positive request keeps that default instead of near-blank output. See #302.
+				$webp_quality = ( $quality > 0 ) ? $quality : -1;
 				if ($name != '') {
 					// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-					$this->error = !@imagewebp( $this->newImage, $name );
+					$this->error = !@imagewebp( $this->newImage, $name, $webp_quality );
 				} else {
 					header( 'Content-type: image/webp' );
-					imagewebp( $this->newImage );
+					imagewebp( $this->newImage, null, $webp_quality );
 				}
 				break;
 		}
 	}
 
 	/**
-	 * Saves image as $name (can include file path), with quality of # percent if file is a jpeg
+	 * Saves image as $name (can include file path), with quality of # percent if file is a jpeg or webp
 	 *
 	 * @param string $name
 	 * @param int    $quality
@@ -717,11 +727,11 @@ class ngg_Thumbnail {
 			0,
 			0,
 			0,
-			$reflectedPart,
+			(int) $reflectedPart,
 			$width,
 			$reflectionHeight,
 			$width,
-			( $height - $reflectedPart )
+			(int) ( $height - $reflectedPart )
 		);
 		$this->imageFlipVertical();
 
@@ -730,7 +740,7 @@ class ngg_Thumbnail {
 		imagealphablending( $this->workingImage, true );
 
 		for ($i=0;$i<$reflectionHeight;$i++) {
-			$colorToPaint = imagecolorallocatealpha( $this->workingImage, 255, 255, 255, ( $i/$reflectionHeight*-1+1 )*$white );
+			$colorToPaint = imagecolorallocatealpha( $this->workingImage, 255, 255, 255, (int) ( ( $i/$reflectionHeight*-1+1 )*$white ) );
 			imagefilledrectangle( $this->workingImage, 0, $height+$i, $width, $height+$i, $colorToPaint );
 		}
 
@@ -888,9 +898,10 @@ class ngg_Thumbnail {
 			$color = '000000';
 		}
 
-		// set font path
-		$wmFontPath = NGGALLERY_ABSPATH . "fonts/" . $wmFont;
-		if ( !is_readable( $wmFontPath )) {
+		// set font path. SECURITY (#1084): a font is a file name inside an allowed font directory
+		// (bundled fonts/ or uploads/nextgen-fonts/, #161), never a path.
+		$wmFontPath = \Imagely\NGG\Util\Security::resolve_watermark_font( $wmFont );
+		if ( null === $wmFontPath ) {
 			return;
 		}
 
@@ -911,7 +922,7 @@ class ngg_Thumbnail {
 		imagefill( $this->workingImage, 0, 0, $bgText );
 		$wmTransp  = 127 -( $wmOpaque * 1.27 );
 		$rgb       = $this->hex2rgb( $color, false );
-		$TextColor = imagecolorallocatealpha( $this->workingImage, $rgb[0], $rgb[1], $rgb[2], $wmTransp );
+		$TextColor = imagecolorallocatealpha( $this->workingImage, $rgb[0], $rgb[1], $rgb[2], (int) $wmTransp );
 
 		// Create Text on image
 		imagettftext( $this->workingImage, $wmSize, 0, 0, abs( $TextSize[5] ), $TextColor, $wmFontPath, $this->watermarkText );
@@ -927,6 +938,8 @@ class ngg_Thumbnail {
 	 * @param string $relPOS
 	 * @param int    $xPOS
 	 * @param int    $yPOS
+	 * @return bool True when the watermark was composited; false when its image
+	 *              could not be loaded (refused, unreachable or not an image).
 	 */
 	public function watermarkImage( $relPOS = 'botRight', $xPOS = 0, $yPOS = 0 ) {
 
@@ -934,12 +947,13 @@ class ngg_Thumbnail {
 		if (is_resource( $this->watermarkImgPath ) || $this->watermarkImgPath instanceof GdImage) {
 			$this->workingImage = $this->watermarkImgPath;
 		} else {
-			// Would you really want to use anything other than a png?
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			$this->workingImage = @imagecreatefrompng( $this->watermarkImgPath );
-			// if it's not a valid file die...
-			if (empty( $this->workingImage ) or ( !$this->workingImage )) {
-				return;
+			// One loader for every renderer and the settings preview (#1104): an own-site
+			// URL is read from disk, another http(s) URL is fetched with wp_safe_remote_get(),
+			// any other stream wrapper is refused (#1084) and a local path is contained to
+			// the install before it is opened.
+			$this->workingImage = \Imagely\NGG\Util\Security::load_watermark_image( $this->watermarkImgPath );
+			if ( ! $this->workingImage ) {
+				return false;
 			}
 		}
 
@@ -954,7 +968,7 @@ class ngg_Thumbnail {
 				$dest_y = 0 + $yPOS;
 				break;
 			case 'mid':
-				$dest_y = ( $sourcefile_height / 2 ) - ( $watermarkfile_height / 2 );
+				$dest_y = (int) ( ( $sourcefile_height - $watermarkfile_height ) / 2 ) + $yPOS;
 				break;
 			case 'bot':
 				$dest_y = $sourcefile_height - $watermarkfile_height - $yPOS;
@@ -968,7 +982,7 @@ class ngg_Thumbnail {
 				$dest_x = 0 + $xPOS;
 				break;
 			case 'Center':
-				$dest_x = ( $sourcefile_width / 2 ) - ( $watermarkfile_width / 2 );
+				$dest_x = (int) ( ( $sourcefile_width - $watermarkfile_width ) / 2 ) + $xPOS;
 				break;
 			case 'Right':
 				$dest_x = $sourcefile_width - $watermarkfile_width - $xPOS;
@@ -977,6 +991,14 @@ class ngg_Thumbnail {
 				$dest_x = 0;
 				break;
 		}
+
+		// Offsets nudge the watermark away from its anchor, including on the centred axes.
+		// Bound each coordinate to its own anchor range so an offset cannot push the watermark
+		// off the canvas, while a watermark larger than the canvas keeps overflowing from centre.
+		$x_edge = $sourcefile_width - $watermarkfile_width;
+		$y_edge = $sourcefile_height - $watermarkfile_height;
+		$dest_x = min( max( (int) $dest_x, min( 0, $x_edge ) ), max( 0, $x_edge ) );
+		$dest_y = min( max( (int) $dest_y, min( 0, $y_edge ) ), max( 0, $y_edge ) );
 
 		// phpcs:ignore Squiz.PHP.CommentedOutCode.Found -- Debug code intentionally commented out.
 		// debug
@@ -996,6 +1018,8 @@ class ngg_Thumbnail {
 			imagesavealpha( $this->newImage, true );
 		}
 		imagecopy( $this->newImage, $this->workingImage, $dest_x, $dest_y, 0, 0, $watermarkfile_width, $watermarkfile_height );
+
+		return true;
 	}
 
 	/**

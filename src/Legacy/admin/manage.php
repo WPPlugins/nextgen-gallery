@@ -61,6 +61,13 @@ class nggManageGallery {
 	public $search_result = false;
 
 	/**
+	 * Number of images matching the search, across all pages.
+	 *
+	 * @var int
+	 */
+	public $search_total = 0;
+
+	/**
 	 * Gallery ID => author ID, memoized for the search-results branch of
 	 * image_belongs_to_gallery(). Per-request only.
 	 *
@@ -120,6 +127,19 @@ class nggManageGallery {
 
 		switch ( $this->mode ) {
 			case 'sort':
+				// nggallery_sortorder() verifies the 'ngg_updatesortorder' nonce but never
+				// resolved the owner of the gallery it was handed, so the sort screen - and its
+				// write - was reachable for any gallery id by any holder of
+				// 'NextGEN Manage gallery'. Gated only when there is gallery context, matching
+				// post_processor_images(): with no gid there is no author, so
+				// can_user_manage_gallery() would answer on the cross-author capability alone
+				// and deny every owner-only caller. Nothing is left reachable by that, because
+				// nggallery_sortorder() returns on gid 0 before its own check_admin_referer()
+				// and before the UPDATE. See issue #1093 (audit #7.7).
+				if ( (int) $this->gid && ! $this->can_user_manage_gallery() ) {
+					nggGallery::show_error( __( 'Sorry, you have no access here.', 'nggallery' ) );
+					break;
+				}
 				include_once __DIR__ . '/manage-sort.php';
 				nggallery_sortorder( $this->gid );
 				break;
@@ -284,8 +304,8 @@ class nggManageGallery {
 		$caption       = \Imagely\NGG\Display\I18N::ngg_plain_text_alt_title_attributes( $caption );
 		$caption       = esc_attr( $caption );
 		$date          = mysql2date( get_option( 'date_format' ), $picture->imagedate );
-		$width         = $picture->meta_data['width'];
-		$height        = $picture->meta_data['height'];
+		$width         = $picture->meta_data['width'] ?? null;
+		$height        = $picture->meta_data['height'] ?? null;
 		$pixels        = "{$width} x {$height} pixels";
 		$excluded      = checked( $picture->exclude, 1, false );
 		$exclude_label = __( 'Exclude ?', 'nggallery' );
@@ -415,7 +435,12 @@ class nggManageGallery {
 	}
 
 	public function render_recover_action_link( $id, $picture ) {
-		if ( ! file_exists( $picture->imagePath . '_backup' ) ) {
+		// Resolved rather than derived from imagePath: since #1107 the original lives under the
+		// originals root, so testing the sibling path alone would hide the Recover link for every
+		// image whose master has been relocated.
+		$backup = \Imagely\NGG\DataStorage\Manager::get_instance()->resolve_backup_abspath( $picture->pid );
+
+		if ( empty( $backup ) || ! file_exists( $backup ) ) {
 			return false;
 		}
 
@@ -611,7 +636,7 @@ class nggManageGallery {
 
 	public function render_gallery_author_field( $gallery ) {
 		$user   = get_userdata( $gallery->author );
-		$author = isset( $user->display_name ) ? $user->display_name : $user->user_nicename;
+		$author = isset( $user->display_name ) ? $user->display_name : ( $user->user_nicename ?? null );
 		include 'templates/manage_gallery/gallery_author_field.php';
 	}
 
@@ -673,7 +698,7 @@ class nggManageGallery {
 							if ( ! $gallery ) {
 								continue;
 							}
-							// Per-row ownership: can_manage_this_gallery() returns true for the gallery author or for users holding 'NextGEN Manage others gallery'.
+							// Per-row ownership: can_manage_this_gallery() requires the gallery-management capability, then accepts the gallery author or a holder of 'NextGEN Manage others gallery'.
 							if ( ! nggAdmin::can_manage_this_gallery( $gallery->author ) ) {
 								continue;
 							}
@@ -782,8 +807,9 @@ class nggManageGallery {
 		// cannot be replayed against another user's gallery (see issue #963).
 		//
 		// Only when there is gallery context: $this->gid is 0 on the image-search screen,
-		// whose form (manage-images.php:151) posts no gid, and can_user_manage_gallery()
-		// returns false whenever $this->gallery is null. Gating unconditionally here would
+		// whose form (manage-images.php:151) posts no gid, so with $this->gallery null
+		// can_user_manage_gallery() answers on the cross-author capability alone and denies
+		// every owner-only caller. Gating unconditionally here would
 		// reinstate the guard f2cd6c9e removed to fix #816/#821 and make the gid == 0 branch
 		// in update_pictures() unreachable. Search-results mode is covered by that branch's
 		// capability gate plus its per-image ownership checks.
@@ -792,8 +818,9 @@ class nggManageGallery {
 			return;
 		}
 
-		// bulk update in a single gallery.
-		if ( isset( $_POST['bulkaction'] ) && isset( $_POST['doaction'] ) ) {
+		// bulk update in a single gallery. The action select and the row checkboxes live in the
+		// main form, so require the Apply button that confirms them rather than any submit.
+		if ( isset( $_POST['showThickbox'] ) && isset( $_POST['bulkaction'] ) && isset( $_POST['doaction'] ) ) {
 
 			check_admin_referer( 'ngg_updategallery' );
 
@@ -1191,7 +1218,7 @@ class nggManageGallery {
 							// IIS hack: gallery paths can be mangled into \\wp-content\\blah\\ which causes later errors when validating the gallery path.
 							$value = str_replace( '\\\\', '/', sanitize_text_field( wp_unslash( $_POST[ $field ] ) ) );
 						} elseif ( $field === 'previewpic' || $field === 'pageid' || $field === 'pricelist_id' ) {
-							$value = (int) wp_unslash( $_POST[ $field ] );
+							$value = (int) wp_unslash( $_POST[ $field ] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Cast to int.
 
 							// The preview <select> is built only from this gallery's images
 							// (render_gallery_preview_image_field()), so containment lived in the
@@ -1211,9 +1238,14 @@ class nggManageGallery {
 								nggGallery::show_error( __( 'The selected preview image does not belong to this gallery and was not saved.', 'nggallery' ) );
 								continue;
 							}
+
+							if ( $field === 'pageid' && is_wp_error( \Imagely\NGG\PrivateGalleries\ClientPage::check_linked_page_change( $this->gallery, $value ) ) ) {
+								nggGallery::show_error( __( 'The linked page cannot be changed while the gallery is private.', 'nggallery' ) );
+								continue;
+							}
 						} else {
 							// title/galdesc are pre-sanitized higher in this branch (sanitize_text_field + strip_tags allowlist) and written back into $_POST; read that processed value.
-							$value = wp_unslash( $_POST[ $field ] );
+							$value = wp_unslash( $_POST[ $field ] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only title/galdesc reach here, already sanitized and written back into $_POST above.
 						}
 
 						$this->gallery->$field = $value;
@@ -1224,7 +1256,7 @@ class nggManageGallery {
 					// Mirror the REST save so the ecommerce requirement check (which reads this post meta) sees it.
 					// Only when the gallery is valid, so an invalid save does not mark the requirement complete.
 					if ( isset( $_POST['pricelist_id'] ) && ! empty( $this->gallery->extras_post_id ) && $this->gallery->is_valid() ) {
-						update_post_meta( $this->gallery->extras_post_id, 'pricelist_id', (int) wp_unslash( $_POST['pricelist_id'] ) );
+						update_post_meta( $this->gallery->extras_post_id, 'pricelist_id', (int) wp_unslash( $_POST['pricelist_id'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Cast to int.
 					}
 
 					if ( ! $this->gallery->is_valid() ) {
@@ -1281,7 +1313,12 @@ class nggManageGallery {
 				return;
 			}
 
-			$parent_id     = isset( $_POST['parent_id'] ) ? (int) wp_unslash( $_POST['parent_id'] ) : 0;
+			if ( \Imagely\NGG\PrivateGalleries\Registry::is_private( $this->gid ) ) {
+				nggGallery::show_error( __( 'The linked page cannot be changed while the gallery is private.', 'nggallery' ) );
+				return;
+			}
+
+			$parent_id     = isset( $_POST['parent_id'] ) ? (int) wp_unslash( $_POST['parent_id'] ) : 0; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Cast to int.
 			$gallery_title = isset( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '';
 			$mapper        = GalleryMapper::get_instance();
 			$gallery       = $mapper->find( $this->gid );
@@ -1380,15 +1417,9 @@ class nggManageGallery {
 	}
 
 	public function can_user_manage_gallery() {
-		$retval = false;
-
-		if ( $this->gallery && wp_get_current_user()->ID == $this->gallery->author ) {
-			$retval = true;
-		} elseif ( Security::is_allowed( 'nextgen_edit_gallery_unowned' ) ) {
-			$retval = true;
-		}
-
-		return $retval;
+		// No gallery in context means no author, so an id of 0 leaves the gate on the
+		// cross-author cap - as before, now with the base capability required alongside it.
+		return Security::can_manage_owned( $this->gallery ? $this->gallery->author : 0, 'nextgen_edit_gallery' );
 	}
 
 	public function update_pictures() {
@@ -1532,24 +1563,47 @@ class nggManageGallery {
 		set_query_var( 's', isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '' );
 		$request = get_search_query();
 
-		// look now for the images.
-		$search_for_images = (array) $nggdb->search_for_images( $request );
-		$search_for_tags   = (array) nggTags::find_images_for_tags( $request, 'ASC' );
+		// Work on image IDs until the page is known: hydrating every match exhausts memory on large libraries.
+		$pids = array_merge(
+			$nggdb->search_for_image_ids( $request ),
+			nggTags::find_image_ids_for_tags( $request )
+		);
+		$pids = array_values( array_unique( $pids ) );
 
-		// Merge the two arrays and deduplicate.
-		$merged              = array_merge( $search_for_images, $search_for_tags );
+		$this->search_total = count( $pids );
+
+		// Same page size and page parameters as the picture list (manage-images.php).
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only GET parameter for items per page
+		$items_per_page = ( ! empty( $_GET['items'] ) ? sanitize_text_field( wp_unslash( $_GET['items'] ) ) : apply_filters( 'ngg_manage_images_items_per_page', 50 ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only GET parameter for pagination
+		$paged = isset( $_GET['paged'] ) && ( $_GET['paged'] > 0 ) ? absint( $_GET['paged'] ) : 1;
+
+		if ( 'all' === $items_per_page ) {
+			$page_pids = $pids;
+			$per_page  = $this->search_total;
+		} else {
+			$per_page  = max( 1, (int) $items_per_page );
+			$page_pids = array_slice( $pids, ( $paged - 1 ) * $per_page, $per_page );
+		}
+
+		// Hydrate only the current page, in one query, keeping the match order.
 		$this->search_result = [];
-		foreach ( $merged as $result ) {
-			// phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
-			if ( ! in_array( $result, $this->search_result ) ) {
-				$this->search_result[] = $result;
+		if ( $page_pids ) {
+			$image_mapper = \Imagely\NGG\DataMappers\Image::get_instance();
+			$by_pid       = [];
+			foreach ( $image_mapper->select()->where( [ 'pid IN %s', $page_pids ] )->run_query() as $image ) {
+				$by_pid[ (int) $image->pid ] = $image;
+			}
+			foreach ( $page_pids as $pid ) {
+				if ( isset( $by_pid[ $pid ] ) ) {
+					$this->search_result[] = $by_pid[ $pid ];
+				}
 			}
 		}
 
-		// TODO: Currently we didn't support a proper pagination.
-		$nggdb->paged['objects_per_page']     = count( $this->search_result );
-		$nggdb->paged['total_objects']        = $nggdb->paged['objects_per_page'];
-		$nggdb->paged['max_objects_per_page'] = 1;
+		$nggdb->paged['objects_per_page']     = $per_page;
+		$nggdb->paged['total_objects']        = $this->search_total;
+		$nggdb->paged['max_objects_per_page'] = max( 1, (int) ceil( $this->search_total / max( 1, $per_page ) ) );
 
 		// show pictures page.
 		$this->mode = 'edit';

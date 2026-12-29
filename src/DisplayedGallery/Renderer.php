@@ -3,11 +3,15 @@
 namespace Imagely\NGG\DisplayedGallery;
 
 use Imagely\NGG\DataMappers\DisplayedGallery as DisplayedGalleryMapper;
+use Imagely\NGG\DataMappers\Gallery as GalleryMapper;
 
 use Imagely\NGG\DataTypes\DisplayedGallery;
 use Imagely\NGG\DisplayType\ControllerFactory;
 use Imagely\NGG\Display\DisplayManager;
+use Imagely\NGG\Display\PreviewAssets;
+use Imagely\NGG\Display\SlideshowInstance;
 use Imagely\NGG\Settings\Settings;
+use Imagely\NGG\Util\GallerySort;
 use Imagely\NGG\Util\Router;
 use Imagely\NGG\Util\Transient;
 
@@ -88,7 +92,7 @@ class Renderer {
 			'ids'             => null,
 			'image_ids'       => [],
 			'order_by'        => $settings->get( 'galSort' ),
-			'order_direction' => $settings->get( 'galSortOrder' ),
+			'order_direction' => $settings->get( 'galSortDir' ),
 			'returns'         => 'included',
 			'slug'            => null,
 			'sortorder'       => [],
@@ -97,6 +101,11 @@ class Renderer {
 			'tag_ids'         => [],
 			'tagcloud'        => false,
 		];
+
+		// Whether the shortcode/block set its own sort. Read before shortcode_atts() fills in the
+		// site defaults, which would make the two cases look the same.
+		$has_order_by        = isset( $params['order_by'] ) && '' !== (string) $params['order_by'];
+		$has_order_direction = isset( $params['order_direction'] ) && '' !== (string) $params['order_direction'];
 
 		$args = shortcode_atts( $defaults, $params, 'ngg' );
 
@@ -177,6 +186,18 @@ class Renderer {
 				unset( $args['display'] );
 			}
 
+			// A display of one gallery uses that gallery's own sort when the shortcode set none (#922).
+			// A shortcode sort wins as a whole: the two halves are never mixed.
+			if ( ! $has_order_by && ! $has_order_direction ) {
+				list( $gallery_order_by, $gallery_order_direction ) = $this->get_single_gallery_sort( $args );
+				if ( $gallery_order_by ) {
+					$args['order_by'] = $gallery_order_by;
+				}
+				if ( $gallery_order_direction ) {
+					$args['order_direction'] = $gallery_order_direction;
+				}
+			}
+
 			// Get the display settings.
 			foreach ( array_keys( $defaults ) as $key ) {
 				unset( $params[ $key ] );
@@ -192,6 +213,34 @@ class Renderer {
 		self::$cache[ $hash ] = $displayed_gallery;
 
 		return $displayed_gallery;
+	}
+
+	/**
+	 * The own sort of the one gallery a display shows, as [ order_by, order_direction ].
+	 *
+	 * Displays that mix several galleries, or use tags, albums, recent or random images, have no
+	 * single gallery to ask and keep the site setting: both values come back empty. So does a
+	 * placement with its own image order (the legacy block's `sortorder` list, #1016): that list
+	 * is read through order_direction, and the gallery's direction would reverse it.
+	 *
+	 * @param array $args Resolved displayed gallery arguments.
+	 * @return string[]
+	 */
+	private function get_single_gallery_sort( array $args ) {
+		if ( ! in_array( $args['source'], [ 'galleries', 'gallery' ], true ) ) {
+			return [ '', '' ];
+		}
+
+		if ( array_filter( array_map( 'trim', (array) $args['sortorder'] ), 'strlen' ) ) {
+			return [ '', '' ];
+		}
+
+		$ids = array_values( array_filter( array_map( 'trim', (array) $args['container_ids'] ), 'strlen' ) );
+		if ( 1 !== count( $ids ) || ! is_numeric( $ids[0] ) ) {
+			return [ '', '' ];
+		}
+
+		return GallerySort::for_gallery( GalleryMapper::get_instance()->find( (int) $ids[0] ) );
 	}
 
 	/**
@@ -320,7 +369,30 @@ class Renderer {
 			);
 		}
 
+		// A private gallery outside its client page: nothing for visitors, a notice for managers.
+		$private_notice = \Imagely\NGG\PrivateGalleries\Visibility::get_render_notice( $displayed_gallery );
+		if ( $private_notice && $private_notice['fully_hidden'] ) {
+			if ( ! $return_output ) {
+				echo $private_notice['html']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in Visibility::notice_html().
+			}
+			return $private_notice['html'];
+		}
+
 		$retval = '';
+
+		if ( $private_notice ) {
+			$retval = $private_notice['html'];
+
+			// Templates name the first requested gallery, so a hidden one must not stay in the list.
+			$displayed_gallery->container_ids = array_values(
+				array_filter(
+					(array) $displayed_gallery->container_ids,
+					static function ( $id ) use ( $private_notice ) {
+						return ! in_array( (int) $id, $private_notice['hidden'], true );
+					}
+				)
+			);
+		}
 
 		if ( is_null( $displayed_gallery->id() ) ) {
 			$displayed_gallery->id( md5( wp_json_encode( $displayed_gallery->get_entity() ) ) );
@@ -355,18 +427,24 @@ class Renderer {
   // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
 		if ( is_array( $displayed_gallery->container_ids ) && in_array( 'All', $displayed_gallery->container_ids ) ) {
 			$lookup = false;
-		} elseif ( $displayed_gallery->source == 'albums' && ( $app->get_parameter( 'gallery' ) ) || $app->get_parameter( 'album' ) ) {
+		} elseif ( ( $displayed_gallery->source == 'albums' && ( $app->get_parameter( 'gallery' ) ) ) || $app->get_parameter( 'album' ) ) {
 			$lookup = false;
   // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
 		} elseif ( in_array( $displayed_gallery->source, [ 'random', 'random_images' ] ) ) {
 			$lookup = false;
 		} elseif ( $app->get_parameter( 'show' ) ) {
 			$lookup = false;
+		} elseif ( $app->get_parameter( 'ajax_pagination_referrer' ) ) {
+			// The cache key does not include the request body, so output built from this parameter must not be cached.
+			$lookup = false;
 		} elseif ( $controller->is_cachable() === false ) {
 			$lookup = false;
 		} elseif ( ! NGG_RENDERING_CACHE_ENABLED ) {
 			$lookup = false;
 		}
+
+		// A page builder that injects this markup into a page that is already loaded needs the assets to come with it.
+		$preview_assets = PreviewAssets::is_needed() ? PreviewAssets::snapshot() : null;
 
 		// Just in case M_Gallery_Display could not find this displayed gallery during wp_enqueue_scripts (most likely
 		// because this displayed gallery was created through do_shortcode) we'll enqueue it now. This may potentially
@@ -391,7 +469,7 @@ class Renderer {
 		if ( $lookup ) {
 			// The display type may need to output some things even when serving from the cache.
 			if ( method_exists( $controller, 'cache_action' ) ) {
-				$retval = $controller->cache_action( $displayed_gallery );
+				$retval .= $controller->cache_action( $displayed_gallery );
 			}
 
 			if ( method_exists( $controller, 'index_action' ) ) {
@@ -461,7 +539,13 @@ class Renderer {
 			}
 		}
 
-		$retval .= $html;
+		// Fresh slideshow instance tokens on every render, after the cache read and write: the cached
+		// HTML stays token-free (#1299).
+		$retval .= SlideshowInstance::apply( $html );
+
+		if ( null !== $preview_assets ) {
+			$retval .= PreviewAssets::render( $preview_assets );
+		}
 
 		if ( ! $return_output ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $retval contains safe HTML from gallery rendering
@@ -475,7 +559,6 @@ class Renderer {
 		if ( self::$has_done_app_rewrite ) {
 			return;
 		}
-		self::$has_done_app_rewrite = true;
 
 		$do_rewrites = false;
 		$app         = null;
@@ -549,5 +632,28 @@ class Renderer {
 		if ( $do_rewrites && $app ) {
 			$app->do_rewrites();
 		}
+
+		// Rewrites run once per request, but only an album has any. Marking them done
+		// for whichever gallery rendered first meant an album placed after another
+		// display (a Pro search form, a thumbnail gallery) never had its URLs
+		// rewritten, so each album link appended its slugs to the current URL again.
+		if ( $do_rewrites || self::is_album_display( $displayed_gallery ) ) {
+			self::$has_done_app_rewrite = true;
+		}
+	}
+
+	/**
+	 * Whether a displayed gallery is an album, or a gallery opened from one.
+	 *
+	 * Covers the Pro album types too, whose rewrites run on the ngg_do_app_rewrites action.
+	 *
+	 * @param DisplayedGallery $displayed_gallery The displayed gallery.
+	 * @return bool
+	 */
+	protected static function is_album_display( $displayed_gallery ) {
+		$original_display_type = isset( $displayed_gallery->display_settings['original_display_type'] ) ? $displayed_gallery->display_settings['original_display_type'] : '';
+
+		return false !== strpos( (string) $displayed_gallery->display_type, '_album' )
+			|| false !== strpos( (string) $original_display_type, '_album' );
 	}
 }

@@ -59,11 +59,15 @@ class Gallery extends \WP_Widget {
 
 				global $wp_registered_sidebars;
 
-				$sidebars = \wp_get_sidebars_widgets();
+				// Read the sidebars as wp_get_sidebars_widgets() does (that core function is private),
+				// without the option's 'array_version' integer.
+				$sidebars = (array) \get_option( 'sidebars_widgets', [] );
+				unset( $sidebars['array_version'] );
+				$sidebars = (array) \apply_filters( 'sidebars_widgets', $sidebars );
 				$options  = $this->get_settings();
 
 				foreach ( $sidebars as $sidebar_name => $sidebar ) {
-					if ( $sidebar_name === 'wp_inactive_widgets' || ! $sidebar ) {
+					if ( $sidebar_name === 'wp_inactive_widgets' || ! $sidebar || ! \is_array( $sidebar ) || ! isset( $wp_registered_sidebars[ $sidebar_name ] ) ) {
 						continue;
 					}
 					foreach ( $sidebar as $widget ) {

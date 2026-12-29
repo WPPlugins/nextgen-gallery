@@ -1,0 +1,3058 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: NextGEN Gallery\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2014-04-24 15:13+0100\n"
+"PO-Revision-Date: 2014-04-24 15:14+0100\n"
+"Last-Translator: \n"
+"Language-Team: Alex Rabe\n"
+"Language: de_DE\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Poedit-KeywordsList: __;_e;_n:1,2;esc_html_e;esc_attr_e;_n;esc_html__;esc_attr__;esc_html;esc_js;_\n"
+"X-Poedit-Basepath: .\n"
+"X-Poedit-SourceCharset: UTF-8\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Poedit 1.6.4\n"
+"X-Poedit-SearchPath-0: .\n"
+"X-Poedit-SearchPath-1: ../../nextgen-gallery-pro\n"
+"X-Poedit-SearchPath-2: ..\n"
+
+msgid " Image(s) successfully added"
+msgstr " Bild(er) erfolgreich hinzugefügt"
+
+msgid " MByte"
+msgstr " MByte"
+
+msgid " is not writeable"
+msgstr "ist schreibgeschützt !"
+
+msgid " mm"
+msgstr " mm"
+
+msgid " picture(s) successfully added"
+msgstr " Bild(er) erfolgreich hinzugefügt"
+
+msgid " sec"
+msgstr " Sek."
+
+msgid "\"0\" will display all images at once"
+msgstr "\"0\" wird alle Bilder sofort anzeigen"
+
+msgid "%1$s"
+msgstr "%1$s"
+
+msgid "%1$s comment"
+msgid_plural "%1$s comments"
+msgstr[0] "%1$s Kommentar"
+msgstr[1] "%1$s Kommentare"
+
+msgid "%1s tag(s) deleted."
+msgstr "%1s Stichwörter gelöscht"
+
+msgid "%s slug(s) edited."
+msgstr "%s Stichwörter geändert"
+
+msgid "&#8220;%s&#8221; has failed to upload due to an error"
+msgstr "&#8220;%s&#8221; konnte auf Grund eines Fehler nicht geladen werden."
+
+msgid "&laquo;"
+msgstr "&laquo;"
+
+msgid "&raquo;"
+msgstr "&raquo;"
+
+msgid "(Error : Couldn't not find image)"
+msgstr "(Fehler : Konnte das Bild nicht finden)"
+
+msgid "(Error : Couldn't not update data base)"
+msgstr "(Fehler : Konnte Datenbank nicht aktualisieren)"
+
+msgid "(Error : Couldn't not update meta data)"
+msgstr "(Fehler : Konnte Metadaten nicht speichern)"
+
+msgid "(From the theme folder)"
+msgstr "(Aus dem Theme Verzeichnis)"
+
+msgid "(Hide Advanced Settings)"
+msgstr "(Verstecke erweiterte Einstellungen)"
+
+msgid "(Hide Customization Options)"
+msgstr "(Verstecke Benutzer Einstellungen)"
+
+msgid "(Hide Customization Settings)"
+msgstr "(Verstecke Benutzer Einstellungen)"
+
+msgid "(Show Advanced Settings)"
+msgstr "(Zeige erweiterte Einstellungen) "
+
+msgid "(Show Customization Options)"
+msgstr "(Zeige Benutzer Einstellungen)"
+
+msgid "(Show Customization Settings)"
+msgstr "(Zeige Benutzer Einstellungen)"
+
+msgid "(hex w/o #)"
+msgstr "(hex w/o #)"
+
+msgid "0 will disable pagination, all images on one page"
+msgstr "0 schaltet Blätterfunktion ab ( = alle Bilder auf einer Seite )"
+
+msgid "0 will display as much as possible based on the width of your theme. Setting normally only required for captions below the images"
+msgstr "Mit \"0\" werden soviele Bilder wie möglich in einer Reihe dargestellt. Die Einstellung ist normalerweise nur für Beschriftungen unterhalb der Bilder sinnvoll."
+
+msgid "0 will show all images"
+msgstr "0 zeige alle verwandten Bilder"
+
+msgid "1 item"
+msgid_plural "%s items"
+msgstr[0] "1 Element"
+msgstr[1] "%s Elemente"
+
+msgid "90&deg; anticlockwise"
+msgstr "90° links drehen"
+
+msgid "90&deg; clockwise"
+msgstr "90° rechts drehen"
+
+msgid "<a href=\"%1$s\" title=\"Manage Uploads\" class=\"musublink\">%2$sMB (%3$s%%)</a>"
+msgstr "<a href=\"%1$s\" title=\"Verwalte Uploads\" class=\"musublink\">%2$sMB (%3$s%%)</a>"
+
+msgid "<a href=\"%1$s\" title=\"Manage Uploads\" class=\"musublink\">%2$sMB</a>"
+msgstr "<a href=\"%1$s\" title=\"Verwalte Uploads\" class=\"musublink\">%2$sMB</a>"
+
+msgid "<a href=\"http://wordpress.org/tags/nextgen-gallery?forum_id=10\" target=\"_blank\">Support Forums</a>"
+msgstr "<a href=\"http://wordpress.org/tags/nextgen-gallery?forum_id=10\" target=\"_blank\">Support Forum (englisch)</a>"
+
+msgid "<a href=\"http://www.nextgen-gallery.com\" target=\"_blank\">Introduction</a>"
+msgstr "<a href=\"http://www.curlyrob.de/curlyrob/?page_id=129\" target=\"_blank\">Einführung</a>"
+
+msgid "<a href=\"http://www.nextgen-gallery.com/languages\" target=\"_blank\">Languages</a>"
+msgstr "<a href=\"http://alexrabe.de/wordpress-plugins/nextgen-gallery/languages/\" target=\"_blank\">Unterstütze bei der Übersetzung</a>"
+
+msgid "<h3>Related Images:</h3>"
+msgstr "<h3>Ähnliche Bilder:</h3>"
+
+msgid "<i>No default sizes present.</i>"
+msgstr "<i>Es gibt derzeit keine Empfehlungen. Du kannst frei variieren je nach Platz.</i>"
+
+msgid "<strong>EXTENDING NEXTGEN?</strong> There are many third party plugins that add displays and functionality for NextGEN Gallery. See our <a href='http://www.nextgen-gallery.com/nextgen-gallery-extension-plugins/'>Complete List of NextGEN Extension  Plugins</a>."
+msgstr "<strong>ERGÄNZUNGEN ZU NEXTGEN?</strong> Es gibt eine Vielzahl von Zusatzplugins, die spezielle Ansichten und Funktionalität abbilden. Hier ist die <a href='http://www.nextgen-gallery.com/nextgen-gallery-extension-plugins/'>komplette Liste von NextGEN Ergänzungs-Plugins</a>."
+
+msgid "<strong>NEED  HELP?</strong> If you need help or assistance please visit the <a href='http://wordpress.org/support/plugin/nextgen-gallery'>NextGEN Gallery forums on WordPress.org</a>. Please note that we actively monitor and  participate in the forums, but given that NextGEN Gallery is a free  product, we don't guarantee replies to support queries."
+msgstr "<strong>DU BRAUCHST HILFE?</strong> Wenn Du Hilfe oder Unterstützung brauchst, besuche bitte <a href='http://wordpress.org/support/plugin/nextgen-gallery'>NextGEN Gallery forums on WordPress.org</a>. Bitte beachte, dass wir die Support Foren aktiv sichten und antworten. Da NextGEN Gallery ein kostenloses Produkt ist, garantieren wir keine Antworten auf Anfragen in der Support Seite. Dazu ist ein Upgrade auf NextGEN Gallery Pro notwendig. "
+
+msgid "<strong>This translation is not yet updated for Version 1.9.0</strong>. If you would like to help with translation, download the current po from the plugin folder and read <a href=\"http://alexrabe.de/wordpress-plugins/wordtube/translation-of-plugins/\">here</a> how you can translate the plugin."
+msgstr "Sollten jemand Rechtschreibfehler, Deppenapostrophe oder andere deutsche Ungereimtheiten finden, freue ich mich jederzeit über einen kurzen Hinweis</p>"
+
+msgid "<strong>Translation by : </strong><a target=\"_blank\" href=\"http://alexrabe.de/wordpress-plugins/nextgen-gallery/languages/\">See here</a>"
+msgstr "<strong>Übersetzt von : </strong><a target=\"_blank\" href=\"http://alexrabe.de/wordpress-plugins/wordtube/translation-of-plugins/\">Alex Rabe</a>"
+
+msgid "A RSS feed will be added to you blog header. Useful for CoolIris/PicLens"
+msgstr "Ein Bilder-RSS Feed wird zum Blog hinzugefügt"
+
+msgid "A failure occurred"
+msgstr "Ein Fehler ist aufgetreten"
+
+msgid "AJAX operations for retrieving and creating comments on arbitrary items"
+msgstr "AJAX Operationen zum Abrufen und Erstellen von Kommentaren auf beliebigen Artikeln"
+
+msgid "About"
+msgstr "Über"
+
+msgid "Activate"
+msgstr "Aktiviere"
+
+msgid "Activate Media RSS feed"
+msgstr "Aktiviere Media-RSS-Feed"
+
+msgid "Activate PicLens/CoolIris support"
+msgstr "Aktiviere PicLens/CoolIris"
+
+msgid "Activate and use style sheet:"
+msgstr "Aktiviere und nutze Stylesheet:"
+
+msgid "Activate permalinks"
+msgstr "Aktiviere Permalinks"
+
+msgid "Activate related images"
+msgstr "Verwandte Bilder anzeigen"
+
+msgid "Activating packages..."
+msgstr "Pakete werden aktiviert..."
+
+msgid "Add"
+msgstr "Hinzufügen"
+
+msgid "Add Gallery / Images"
+msgstr "Galerie / Bilder hinzufügen"
+
+msgid "Add Hidden Images"
+msgstr "Versteckte Bilder hinzufügen"
+
+msgid "Add MediaRSS link?"
+msgstr "Link MediaRSS einfügen?"
+
+msgid "Add gallery / Upload images"
+msgstr "Galerie einrichten / Bilder hochladen"
+
+msgid "Add hidden images"
+msgstr "Versteckte Bilder hinzufügen"
+
+msgid "Add new album"
+msgstr "Album hinzufügen"
+
+msgid "Add new gallery"
+msgstr "Neue Galerie erstellen"
+
+msgid "Add new tags"
+msgstr "Stichwörter hinzufügen"
+
+msgid "Add page"
+msgstr "Seite hinzufügen"
+
+msgid "Add recent or random images from the galleries"
+msgstr "Füge die neusten Bilder oder Zufallsbilder aus NextGEN-Gallery ein"
+
+msgid "Add tags"
+msgstr "Stichwörter hinzufügen"
+
+msgid "Adjust Thumbnail Quality?"
+msgstr "Qualität der Vorschaubilder anpassen?"
+
+msgid "After images are uploaded, they will be resized to the above dimensions and quality"
+msgstr "Nach dem Upload der Bilder werden sie in die anzeigte Größe und Qualität geändert"
+
+msgid "After you create and select a album, you can drag and drop a gallery or another album into your new album below"
+msgstr "Nachdem Du ein Album erstellt und ausgewählt hast, kannst Du per Drag & Drop eine Galerie oder ein anderes Album in das neue Album ziehen"
+
+msgid "Album"
+msgid_plural "Albums"
+msgstr[0] "Album"
+msgstr[1] "Alben"
+
+msgid "Album ID"
+msgstr "Album ID"
+
+msgid "Album deleted"
+msgstr "Album gelöscht"
+
+msgid "Album description:"
+msgstr "Beschreibung:"
+
+msgid "Album name:"
+msgstr "Album Name :"
+
+msgid "Album overview"
+msgstr "Album Übersicht"
+
+msgid "Album: "
+msgstr "Album"
+
+msgid "Alignment"
+msgstr "Ausrichtung"
+
+msgid "All galleries"
+msgstr "Alle Galerien"
+
+msgid "All images"
+msgstr "Alle Bilder"
+
+msgid "Allow users to change the roles for other blog authors."
+msgstr "Erlaube dem User die Anpassung der Zugangsberechtigung"
+
+msgid "Allow users to choose a style for the gallery."
+msgstr "Erlaube dem User, ein CSS für die Galerie zu wählen"
+
+msgid "Allow users to import images folders from the server."
+msgstr "Erlaube dem User Bilder direkt aus den Server Verzeichnissen zu importieren."
+
+msgid "Allow users to upload zip folders."
+msgstr "Erlaubt die Nutzung des ZIP-Upload"
+
+msgid "Allowed characters for file and folder names are"
+msgstr "Erlaubte Zeichen für die Datei- und Verzeichnisnamen sind"
+
+msgid "Alphabetical"
+msgstr "Alphabetisch"
+
+msgid "Alt & Title Text / Description"
+msgstr "Alt &amp; Titel Text / Beschreibung"
+
+msgid "Alt &amp; Title Text"
+msgstr "Alt &amp; Titel Text"
+
+msgid "Alt / Title text"
+msgstr "Alt / Titel Text"
+
+msgid "Alt/Title Text"
+msgstr "Alternativtext & Titel"
+
+msgid "Alt/Title text"
+msgstr "Alt / Titel Text"
+
+msgid "Always"
+msgstr "Immer"
+
+msgid "An absolute or relative (to the site document root) file system path"
+msgstr "Ein absoluter oder relativer (zur Root des Dokumentes) Dateipfad"
+
+msgid "An absolute or relative (to the site document root) file system path or an HTTP url"
+msgstr "Ein absoluter oder relativer (zur Root des Dokumentes) Dateipfad oder eine http URL"
+
+msgid "An empty or \"0\" setting will make the gallery full width"
+msgstr "Ein leeres Feld oder \"0\" erzeugt eine Galerie in voller Bildschirmbreite"
+
+msgid "An empty or zero in this field will use a responsive layout"
+msgstr "Ein leeres Feld oder eine 0 in diesem Feld erzeugt ein responsives Layout"
+
+msgid "An empty setting here will use your style defaults"
+msgstr "Ein leeres Feld oder \"0\" erzeugt Standard-Einstellungen"
+
+msgid "An error occurred during your update ({0})."
+msgstr "Während des Updates trat ein Fehler auf ({0})."
+
+msgid "An error occurred in the upload. Please try again later."
+msgstr "Währende dem upload trat ein Fehler. Bitte verusche es später nochmal."
+
+msgid "An update is available."
+msgstr "Ein Update ist verfügbar"
+
+msgid "Aperture"
+msgstr "Blende"
+
+msgid "Apply"
+msgstr "Übernehmen"
+
+msgid "Ascending"
+msgstr "Aufsteigend"
+
+msgid "At a Glance"
+msgstr "Übersicht"
+
+msgid "Author"
+msgstr "Autor"
+
+msgid "Author Position"
+msgstr "Autor Position"
+
+msgid "Automatically resize"
+msgstr "Grösse automatisch anpassen"
+
+msgid "Automatically resize images after upload"
+msgstr "Passt die Grösse automatisch beim Upload an"
+
+msgid "Automatically resize images on upload."
+msgstr "Passt die Grösse automatisch beim Upload an"
+
+msgid "Average"
+msgstr "Durchschnitt"
+
+msgid "Back"
+msgstr "Zurueck"
+
+msgid "Back to gallery"
+msgstr "Zurueck zur Galerie"
+
+msgid "Background"
+msgstr "Hintergrund"
+
+msgid "Background Color"
+msgstr "Hintergrund (BG) Farbe"
+
+msgid "Background color"
+msgstr "Hintergrund (BG) Farbe"
+
+msgid "Background music (URL)"
+msgstr "Hintergrundmusik (URL)"
+
+msgid "Background music (url)"
+msgstr "Hintergrundmusik (URL)"
+
+msgid "Backup file does not exist"
+msgstr "Backup Datei existiert nicht"
+
+msgid "Backup original images"
+msgstr "Backup von Original-Bildern "
+
+msgid "Backup the original images?"
+msgstr "Ein Backup für das Originalbild erstellen?"
+
+msgid "Border color"
+msgstr "Rahmenfarbe"
+
+msgid "Border size"
+msgstr "Rahmengröße"
+
+msgid "Bottom"
+msgstr "Unten"
+
+msgid "Bottom (Overlay)"
+msgstr "Im Overlay unten"
+
+msgid "Browse images without reload the page. Note : Works only in combination with Shutter effect"
+msgstr "Ermöglicht das Blättern zwischen den Bildern ohne die Seite neu zu laden. Hinweis : Funktioniert nur mit dem Shutter-Effekt."
+
+msgid "Browse images without reloading the page."
+msgstr "Bilder durchsuchen ohne die Seite neu zu laden."
+
+msgid "Browsing <strong>%s</strong>"
+msgstr "Durchsuche <strong>%s</strong>"
+
+msgid "Bulk actions"
+msgstr "Aktion wählen"
+
+msgid "CSS file successfully updated"
+msgstr "CSS-Datei erfolgreich aktualisiert"
+
+msgid "C_Protect_Image_Settings"
+msgstr "C_Bildschutz Einstellungen"
+
+msgid "Cache cleared"
+msgstr "Cache löschen"
+
+msgid "Camera"
+msgstr "Kamera"
+
+msgid "Camera / Type"
+msgstr "Kameratyp"
+
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgid "Caption"
+msgstr "Beschreibung"
+
+msgid "Caption location"
+msgstr "Platzierung der Beschreibung"
+
+msgid "Caption size"
+msgstr "Schriftgröße der Beschreibung"
+
+msgid "Carousel background color"
+msgstr "Hintergrund (BG) Farbe im Karussell"
+
+msgid "Carousel text color"
+msgstr "Textfarbe im Karussell"
+
+msgid "Categories"
+msgstr "Kategorien"
+
+msgid "Category"
+msgstr "Kategorie"
+
+msgid "Caution: If you keep images in the original folder and later delete the gallery, the images in that folder might be deleted depending on your settings."
+msgstr "Achtung: Wenn Bilder im Original Ordner sind und später die Galerie gelöscht wird, kann es sein, abhängig von den Einstellungen, dass auch der Ordner gelöscht wird."
+
+msgid "Center"
+msgstr "Zentrieren"
+
+msgid "Change options"
+msgstr "Optionen änderen"
+
+msgid "Change style"
+msgstr "Style anpassen"
+
+msgid "Changes you make to the contents will be saved to"
+msgstr "Änderungen im Inhalt werden gespeichert"
+
+msgid "Cheatin&#8217; uh?"
+msgstr "Cheatin&#8217; uh?"
+
+msgid "Check this link, if you didn't know how to set the permission :"
+msgstr "Dieser Link zeigt Dir, wie man Verzeichnisrechte ändert :"
+
+msgid "Choose the default style for the galleries."
+msgstr "Wähle das Default-Stylesheet für die Galerien"
+
+msgid "City"
+msgstr "Stadt"
+
+msgid "Cleaning up..."
+msgstr "Aufräumen"
+
+msgid "Clear"
+msgstr "Leeren"
+
+msgid "Clear cache folder"
+msgstr "Lösche Cache-Verzeichnis"
+
+msgid "Clear image cache"
+msgstr "Das Bilder Cache leeren"
+
+msgid "Click <b>Start Update</b> to begin the upgrade process."
+msgstr "Klicke <b>Update starten</b> um den Aktualisierungsprozess zu beginnen."
+
+msgid "Click here for more settings"
+msgstr "Hier klicken für weitere Einstellungen"
+
+msgid "Click here to cancel reply"
+msgstr "Klicke hier um die Antwort abzubrechen"
+
+msgid "Click to Close"
+msgstr "Klicken zum Schliessen "
+
+msgid "Color"
+msgstr "Farbe"
+
+msgid "Comment"
+msgstr "Kommentar"
+
+msgid "Comments"
+msgstr "Kommentare"
+
+msgid "Comments are closed."
+msgstr "Kommentare nicht möglich."
+
+msgid "Completely clear the NextGEN cache of all image modifications?\\n\\nChoose [Cancel] to Stop, [OK] to proceed."
+msgstr "Das NextGEN Cache mit allen Bild Modifikationen komplett leeren?\\n\\nWähle [Cancel] um abzubrechen, [OK] zum Fortfahren."
+
+msgid "Contact"
+msgstr "Kontakt"
+
+msgid "Continue"
+msgstr "Weiter"
+
+msgid "Contribute"
+msgstr "Mithelfen"
+
+msgid "Contribute development"
+msgstr "Bei der Entwicklung helfen"
+
+msgid "Copied %1$s picture(s) to gallery %2$s ."
+msgstr "Kopiert %1$s Bild(er) in die Galerie %2$s ."
+
+msgid "Copied %1$s picture(s) to gallery: %2$s ."
+msgstr "Kopiere %1$s Bild(er) in die Galerie : %2$s ."
+
+msgid "Copied image %1$s to %2$s"
+msgstr "Kopiert Bild %1$s zu %2$s"
+
+msgid "Copy image to..."
+msgstr "Kopiere nach..."
+
+msgid "Copy to..."
+msgstr "Kopiere nach..."
+
+msgid "Copyright"
+msgstr "Rechte"
+
+msgid "Copyright Notice"
+msgstr "Copyright Hinweise / Credits"
+
+msgid "Could create image with %s x %s pixel"
+msgstr "Konnte ein Bild mit %s x %s Pixel erstellen"
+
+msgid "Could not "
+msgstr "Konnte nicht"
+
+msgid "Could not calculate resized image dimensions"
+msgstr "Es konnten keine veränderten Bildgrößen berechnet werden"
+
+msgid "Could not create Temporary file."
+msgstr "Konnte temporäre Datei nicht erstellen"
+
+msgid "Could not download package file."
+msgstr "Konnte die Zip-Datei nicht herunterladen"
+
+msgid "Could not find image"
+msgstr "Bild wurde nicht gefunden"
+
+msgid "Could not get a valid foldername"
+msgstr "Konnte keinen gültigen Verzeichnisnamen finden"
+
+msgid "Could not restore original image"
+msgstr "Konnte das Originalbild nicht wiederherstellen"
+
+msgid "Couldn't restore original image"
+msgstr "Konnte Originalbild nicht wiederherstellen"
+
+msgid "Country"
+msgstr "Land"
+
+msgid "Country code"
+msgstr "Landescode"
+
+msgid "Create a new , empty gallery below the folder"
+msgstr "Erstelle eine neue, leere Galerie unter dem Verzeichnis"
+
+msgid "Create a new gallery"
+msgstr "Eine neue Galerie erzeugen"
+
+msgid "Create new URL friendly image slugs"
+msgstr "Erstelle neue URL lesbare Schlagwörter "
+
+msgid "Create new page:"
+msgstr "Eine neue Seite erzeugen:"
+
+msgid "Create new thumbnails"
+msgstr "Neue Vorschaubilder erstellen"
+
+msgid "Creates a backup for inserted images"
+msgstr "Backup der Bilder anlegen"
+
+msgid "Credit"
+msgstr "Autor"
+
+msgid "Crop image display"
+msgstr "Bild ausschneiden"
+
+msgid "Crop images"
+msgstr "Bild ausschneiden"
+
+msgid "Crop thumbnail"
+msgstr "Vorschaubild ausschneiden"
+
+msgid "Crossfade between images"
+msgstr "Bilder ueberblenden"
+
+msgid "Crossfade betweens images"
+msgstr "Blendet von Bild zu Bild"
+
+msgid "Crunching&hellip;"
+msgstr "Bearbeiten&hellip;"
+
+msgid "Current Color"
+msgstr "Aktuelle Farbe"
+
+msgid "Current page"
+msgstr "Aktuelle Seite"
+
+msgid "Custom"
+msgstr "Eigener"
+
+msgid "Custom order"
+msgstr "Benutzerdefiniert"
+
+msgid "Customize the display settings"
+msgstr "Layout Einstellungen bearbeiten"
+
+msgid "Customize thumbnail"
+msgstr "Vorschaubilder anpassen"
+
+msgid "Database error. Could not add gallery!"
+msgstr "Datenbank-Fehler. Kann Galerie nicht hinzufügen!"
+
+msgid "Date / Time"
+msgstr "Datum/Zeit"
+
+msgid "Date Created"
+msgstr "erstellt (Datum)"
+
+msgid "Date/Time"
+msgstr "Datum/Zeit"
+
+msgid "Deactivate gallery page link"
+msgstr "Keine Seitenverzweigung"
+
+msgid "Default"
+msgstr "Standard"
+
+msgid "Default size (W x H)"
+msgstr "Standard Größe (B x H)"
+
+msgid "Default style"
+msgstr "Standard-CSS-Style"
+
+msgid "Default thumbnail dimensions:"
+msgstr "Standardgrößen der Vorschaubilder:"
+
+msgid "Default: a dark theme"
+msgstr "Standard: Ein dunkles Thema (eigene Styles anlegen)"
+
+msgid "Delete"
+msgstr "Löschen"
+
+msgid "Delete Image Files?"
+msgstr "Lösche Bilddateien"
+
+msgid "Delete Tag"
+msgstr "Stichwort löschen"
+
+msgid "Delete album ?"
+msgstr "Album löschen ?"
+
+msgid "Delete files, when removing a gallery in the database"
+msgstr "Löscht auch die Dateien, falls die Galerie aus der Datenbank entfernt wird"
+
+msgid "Delete image"
+msgstr "Lösche Bilddatei"
+
+msgid "Delete image files"
+msgstr "Lösche Bilddateien"
+
+msgid "Delete images"
+msgstr "Bilder löschen"
+
+msgid "Delete tags"
+msgstr "Stichwörter löschen"
+
+msgid "Descending"
+msgstr "Absteigend"
+
+msgid "Description"
+msgstr "Beschreibung"
+
+msgid "Description color"
+msgstr "Farbe der Beschreibung"
+
+msgid "Description size"
+msgstr "Schriftgröße der Beschreibung"
+
+msgid "Description:"
+msgstr "Beschreibung:"
+
+msgid "Directory"
+msgstr "Verzeichnis"
+
+msgid "Dismiss"
+msgstr "Verwerfen"
+
+msgid "Display Galleries"
+msgstr "Galerien anzeigen"
+
+msgid "Display Triggers"
+msgstr "Anzeige Icons unter Vorschaubild"
+
+msgid "Display captions"
+msgstr "Zeige Bildbeschreibungen"
+
+msgid "Display carousel"
+msgstr "Karussell zeigen"
+
+msgid "Display comments"
+msgstr "Kommentare anzeigen"
+
+msgid "Display galleries as"
+msgstr "Galerien anzeigen als"
+
+msgid "Display reflection"
+msgstr "Spiegelung zeigen"
+
+msgid "Display type"
+msgstr "Anzeigetyp"
+
+msgid "Display watermark"
+msgstr "Wasserzeichen setzen"
+
+msgid "Displayed gallery does not exist"
+msgstr "Die ausgewählte Galerie existiert nicht"
+
+msgid "Do you like this Plugin?"
+msgstr "Bist Du mit dem Plugin zufrieden ?"
+
+msgid "Done."
+msgstr "Fertig."
+
+msgid "Download"
+msgstr "Jetzt updaten"
+
+msgid "Download Update Log"
+msgstr "Das Update Protokoll herunterladen"
+
+msgid "Download latest version"
+msgstr "Aktuelle Version downloaden"
+
+msgid "Downloading package {1} of {0}..."
+msgstr "Download Paket {1} von {0}..."
+
+msgid "Draft"
+msgstr "Entwurf"
+
+msgid "Duration time"
+msgstr "Dauer"
+
+msgid "EXIF Data"
+msgstr "EXIF-Daten"
+
+msgid "Edit"
+msgstr "Bearbeiten"
+
+msgid "Edit Album"
+msgstr "Album bearbeiten"
+
+msgid "Edit Status"
+msgstr "Ändere Status"
+
+msgid "Edit Tag Slug"
+msgstr "Ändere Schlagwort"
+
+msgid "Edit album"
+msgstr "Album ändern"
+
+msgid "Edit gallery"
+msgstr "Galerie ändern"
+
+msgid "Edit thumbs"
+msgstr "Vorschau bearbeiten"
+
+msgid "Editing <strong>%s</strong>"
+msgstr "Bearbeite <strong>%s</strong>"
+
+msgid "Effect"
+msgstr "Effekt"
+
+msgid "Effects"
+msgstr "Effekte"
+
+msgid "Enable AJAX pagination"
+msgstr "Aktiviere AJAX-Navigation"
+
+msgid "Enable IE8 Web Slices"
+msgstr "IE8 Web Slices aktivieren"
+
+msgid "Enable browser routing"
+msgstr "Browser-Routing aktivieren"
+
+msgid "Enable comments"
+msgstr "Kommentare aktivieren"
+
+msgid "Enable flash slideshow"
+msgstr "Aktiviere Flash Slideshow"
+
+msgid "Enable import function"
+msgstr "Erlaube Import Funktion"
+
+msgid "Enable protection on all site images:"
+msgstr "Schalte den Downloadschutz für alle Bilder auf der Seite ein:"
+
+msgid "Enable protection on gallery images:"
+msgstr "Schalte den Downloadschutz für Galeriebilder ein:"
+
+msgid "Enable protection on lightbox pop-ups:"
+msgstr "Schalte den Downloadschutz für Lightbox Bilder ein:"
+
+msgid "Enable protection on whole site:"
+msgstr "Schalte den Downloadschutz für die ganze Seite ein:"
+
+msgid "Enable roles/capabilities"
+msgstr "Rollen / Zugriffsrechte freischalten"
+
+msgid "Enable style selection"
+msgstr "Freie CSS-Style-Auswahl"
+
+msgid "Enable upload quota check"
+msgstr "Schalte die Uploadbegrenzung ein"
+
+msgid "Enable zip upload option"
+msgstr "Erlaube ZIP-Upload"
+
+msgid "Enter the name of the tag to delete.  This tag will be removed from all posts."
+msgstr "Trage das zu löschende Stichwort ein. Das Stichwort wird aus allen Bildern entfernt."
+
+msgid "Enter the post title "
+msgstr "Artikelüberschrift "
+
+msgid "Enter the tag name to edit and its new slug. This will be used in tagcloud links. <a href=\"http://codex.wordpress.org/Glossary#Slug\" target=\"_blank\">Slug definition</a>"
+msgstr "Trage den Namen des zu ändernden Stichworts und seinen neuen \"Slug\" ein. <a href=\"http://codex.wordpress.org/Glossary#Slug\" target=\"_blank\">Was ist ein Slug?</a>"
+
+msgid "Enter the tag to rename and its new value.  You can use this feature to merge tags too. Click \"Rename\" and all posts which use this tag will be updated."
+msgstr "Trage das Stichwort ein, das Du umbenennen willst und seinen neuen Wert/Namen. Du kannst diese Funktion auch nutzen, um Stichwörter zusammenzuführen. Klicke auf \"Umbenennen\" und alle Bilder, die das Stichwort verwenden, werden aktualisiert."
+
+msgid "Enter the tags"
+msgstr "Stichwörter angeben"
+
+msgid "Error rotating thumbnail"
+msgstr "Konnte Bild nicht bearbeiten"
+
+msgid "Error updating thumbnail"
+msgstr "Konnte Vorschaubild nicht erzeugen"
+
+msgid "Error while applying watermark to image."
+msgstr "Fehler während des Versuches, ein Wasserzeichen zu setzen."
+
+msgid "Error while creating thumbnail."
+msgstr "Fehler beim erzeugen des Vorschaubildes."
+
+msgid "Error while resizing image."
+msgstr "Fehler beim wiederherstellen des Bildes."
+
+msgid "Error while rotating image."
+msgstr "Fehler beim Bildwechsel."
+
+msgid "Error, the file could not be moved to : "
+msgstr "Fehler: Diese Datei kann nicht verschoben werden zu :"
+
+msgid "Error, the file permissions could not be set"
+msgstr "Fehler: Die Berechtigungen für diese Datei können nicht gesetzt werden"
+
+msgid "Error. No enough tags for rename. Too for merge. Choose !"
+msgstr "Fehler. Es wurden nicht genug Stichwörter ausgewählt."
+
+msgid "Every %d seconds"
+msgstr "Alle %d Sekunden"
+
+msgid "Exclude ?"
+msgstr "Ausschließen?"
+
+msgid "Exclude Small Screens"
+msgstr "Ohne kleine Vorschaubilder "
+
+msgid "Existing Tags"
+msgstr "Vorhandene Stichwörter"
+
+msgid "FAQ"
+msgstr "FAQ (englisch)"
+
+msgid "Fade between images and slide slightly at the same time"
+msgstr "Wechselt (Blende) oder verschiebt die Bilder zur gleichen Zeit "
+
+msgid "Fades into background color between images"
+msgstr "Blendet die Hintergrundfarbe zwischen den Bildern ein"
+
+msgid "Failed to copy database row for picture %s"
+msgstr "Fehler bei der Datenbank-Operation für Bild %s"
+
+msgid "Failed to copy image %1$s to %2$s"
+msgstr "Konnte das Bild %1$s nicht nach %2$s kopieren"
+
+msgid "Failed to get image path for %s"
+msgstr "Fehler beim Bildpfad für %s"
+
+msgid "Failed to move image %1$s to %2$s"
+msgstr "Konnte das Bild %1$s nicht nach %2$s verschieben"
+
+msgid "Failed to write file to disk"
+msgstr "Konnte Datei nicht speichern"
+
+msgid "Failure in database, no gallery path set !"
+msgstr "Datenbankfehler! Kein Galerie-Pfad gesetzt !"
+
+msgid "Fancy"
+msgstr "Phantasie"
+
+msgid "Feature request"
+msgstr "Wünsch Dir was"
+
+msgid "File Content:"
+msgstr "Datei-Inhalt:"
+
+msgid "File canceled."
+msgstr "Datei abbgebrochen."
+
+msgid "File do not exists"
+msgstr "Datei existiert nicht"
+
+msgid "File name"
+msgstr "Dateiname"
+
+msgid "File upload stopped by extension"
+msgstr "Upload dieser Dateierweiterung nicht erlaubt"
+
+msgid "Filename"
+msgstr "Dateiname"
+
+msgid "Fired"
+msgstr "ausgelöst"
+
+msgid "First Image"
+msgstr "Erstes Bild"
+
+msgid "Flash"
+msgstr "Blitz"
+
+msgid "Flip horizontally"
+msgstr "Horizontal spiegeln"
+
+msgid "Flip vertically"
+msgstr "Vertikal spiegeln"
+
+msgid "Float"
+msgstr "Ausrichten"
+
+msgid "Focal Length"
+msgstr "Brennweite"
+
+msgid "Focal length"
+msgstr "Brennweite"
+
+msgid "Font"
+msgstr "Schriftart"
+
+msgid "Font Color:"
+msgstr "Schriftfarbe:"
+
+msgid "Font Family:"
+msgstr "Schriftart"
+
+msgid "Font Size:"
+msgstr "Schriftgröße:"
+
+msgid "For a more flexible user management you can use the"
+msgstr "Nutze für eine flexiblere Rechteverwaltung den "
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Frame color"
+msgstr "Umrahmungsfarbe"
+
+msgid "Frame size"
+msgstr "Umrahmungsgröße"
+
+msgid "Full size"
+msgstr "Volle Größe"
+
+msgid "GD Library"
+msgstr "GD Bibliothek"
+
+msgid "Galleria"
+msgstr "Galerie"
+
+msgid "Galleries per page"
+msgstr "Galerien pro Seite"
+
+msgid "Gallery"
+msgstr "Galerie"
+
+msgid "Gallery ID %1$s successfully created. You can show this gallery in your post or page with the shortcode %2$s.<br/>"
+msgstr "Galerie ID %1$s erstellt..<br/>Du kannst diese Galerie jetzt mit dem Stichwort %2$s in einen Artikel einbinden.<br/>"
+
+msgid "Gallery ID :"
+msgstr "Galerie-ID :"
+
+msgid "Gallery IDs, separated by commas."
+msgstr "Galerie-IDs, mit Kommas getrennt"
+
+msgid "Gallery Settings"
+msgstr "Galerie Einstellungen"
+
+msgid "Gallery deleted successfully "
+msgstr "Galerie gelöscht"
+
+msgid "Gallery not found."
+msgstr "Galerie nicht gefunden"
+
+msgid "Gallery path"
+msgstr "Galerie-Pfad"
+
+msgid "Gallery path does not exist and could not be created"
+msgstr "Der Galeriepfad existiert nicht und konnte auch nicht erzeugt werden"
+
+msgid "Gallery path:"
+msgstr "Galerie-Pfad:"
+
+msgid "Gallery settings"
+msgstr "Galerie Einstellungen"
+
+msgid "Gallery slug name :"
+msgstr "Galerie Schlagwort :"
+
+msgid "Gallery width"
+msgstr "Galerie Breite"
+
+msgid "Gallery: "
+msgstr "Galerie"
+
+msgid "General Options"
+msgstr "Allg. Optionen"
+
+msgid "Get help"
+msgstr "Hilfe"
+
+msgid "Get help with NextGEN Gallery"
+msgstr "Weitere Hilfe zu NextGEN Gallery"
+
+msgid "Get your language pack"
+msgstr "Lade Deine Sprachdatei"
+
+msgid "Give it a good rating on WordPress.org"
+msgstr "Bitte gib eine gute Bewertung bei WordPress.org."
+
+msgid "Go"
+msgstr "Start"
+
+msgid "Go to the first page"
+msgstr "Zur 1. Seite gehen"
+
+msgid "Go to the last page"
+msgstr "Zur letzten Seite gehen"
+
+msgid "Go to the next page"
+msgstr "Zur nächsten Seite gehen"
+
+msgid "Go to the previous page"
+msgstr "Zur vorherigen Seite gehen"
+
+msgid "Graphic Library"
+msgstr "Grafik-Bibliothek"
+
+msgid "HTTP error."
+msgstr "HTTP Fehler."
+
+msgid "Heading for related images"
+msgstr "Überschrift für ähnliche Bilder"
+
+msgid "Headline"
+msgstr "Kopfzeile"
+
+msgid "Height"
+msgstr "Höhe:"
+
+msgid "Height:"
+msgstr "Höhe:"
+
+msgid "Help translating it"
+msgstr "Hilf das Plugin zu übersetzen"
+
+msgid "Here you can select the thumbnail effect, NextGEN Gallery will integrate the required HTML code in the images. Please note that only the Shutter and Thickbox effect will automatic added to your theme."
+msgstr "Hier kannst Du den Effekt für die Vorschaubilder auswählen. NextGEN Galerie wird den benötigten HTML-Code verwenden. Bitte beachte, dass nur Shutter und der Thickbox Effekt automatisch in Dein Theme von Wordpress integriert wird. Alle anderen Effekte mußt Du selbst in die header.php eintragen (JS)."
+
+msgid "Hide"
+msgstr "Verstecke"
+
+msgid "Hide comments"
+msgstr "Kommentare verstecken"
+
+msgid "Highslide"
+msgstr "Highslide"
+
+msgid "How should related images be match?"
+msgstr "Wie sollen ähnliche Bilder mit eingebunden werden?"
+
+msgid "How will you generate a watermark?"
+msgstr "Wie willst Du ein Wasserzeichen erzeugen?"
+
+msgid "How would you like galleries to be displayed?"
+msgstr "Wie möchtest Du Galerien gerne zeigen?"
+
+msgid "ID"
+msgstr "ID"
+
+msgid "IO error."
+msgstr "IO Fehler."
+
+msgid "IPTC Data"
+msgstr "IPTC-Daten"
+
+msgid "ISO"
+msgstr "ISO"
+
+msgid "Icon color"
+msgstr "Farbe des Icon"
+
+msgid "If pagination is used this option will show all images in the modal window (Thickbox, Lightbox etc.) This increases page load."
+msgstr "Wenn Du die Blätterfunktion nutzt, dann kannst Du mit dieser Option alle Bilder im Modal-Fenster (Thickbox,Lightbox etc.) anzeigen. Berücksichtige, dass die Ladezeit der Seite erhöht wird."
+
+msgid "If pagination is used, this option will still show all images in the modal window (Thickbox, Lightbox etc.). Note : This increases the page load"
+msgstr "Wenn Du die Blätterfunktion nutzt, dann kannst Du mit dieser Option alle Bilder im Modal-Fenster (Thickbox,Lightbox etc.) anzeigen. Berücksichtige, dass die Ladezeit der Seite erhöht wird."
+
+msgid "If this file were writable you could edit it."
+msgstr "Wenn diese Datei beschreibbar wäre, könntest Du sie bearbeiten."
+
+msgid "If you have problems, please create directory"
+msgstr "Wenn Probleme auftreten, erstelle bitte das Verzeichnis"
+
+msgid "If you would like to downgrade later, please make first a complete backup of your database and the images."
+msgstr "Wenn Du wieder auf eine ältere Version zurückgehen möchtest, solltest Du vorher die Datenbank sichern."
+
+msgid "Ignore the aspect ratio, no portrait thumbnails"
+msgstr "Ignoriere Bildseitenverhältnis"
+
+msgid "Ignore the aspect ratio, no portrait thumbnails?"
+msgstr "Ignoriere Bildseitenverhältnis, keine Portrait Vorschaubilder?"
+
+msgid "Image"
+msgid_plural "Images"
+msgstr[0] "Bild"
+msgstr[1] "Bilder"
+
+msgid "Image %1$s (%2$s) copied as image %3$s (%4$s)"
+msgstr "Bild %1$s (%2$s) kopiert als Bild %3$s (%4$s)"
+
+msgid "Image %1$s (%2$s) copied as image %3$s (%4$s) &raquo; The file already existed in the destination gallery."
+msgstr "Bild %1$s (%2$s) als Bild %3$s (%4$s) kopiert &raquo; Die Datei existierte bereits."
+
+msgid "Image Height"
+msgstr "Höhe"
+
+msgid "Image ID"
+msgstr "Bilder ID"
+
+msgid "Image ID:"
+msgstr "Bild ID:"
+
+msgid "Image Options"
+msgstr "Bild Optionen"
+
+msgid "Image URL:"
+msgstr "Bild URL:"
+
+msgid "Image Width"
+msgstr "Breite"
+
+msgid "Image crop"
+msgstr "Bild ausschneiden"
+
+msgid "Image display size"
+msgstr "Bildegröße"
+
+msgid "Image limit"
+msgstr "Bild Limit"
+
+msgid "Image padding"
+msgstr "Bildabstand"
+
+msgid "Image quality"
+msgstr "Bild Qualität"
+
+msgid "Image rotated"
+msgstr "Bild gedreht"
+
+msgid "Image settings"
+msgstr "Bild-Einstellungen"
+
+msgid "Image spacing"
+msgstr "Bildabstand"
+
+msgid "Image watermark"
+msgstr "Bild Wasserzeichen"
+
+msgid "ImageMagick (Experimental). Path to the library :"
+msgstr "ImageMagick (Experimental). Pfad zur Bibliothek :"
+
+msgid "Images"
+msgstr "Bilder"
+
+msgid "Images per page"
+msgstr "Anzahl der Bilder pro Seite"
+
+msgid "Images will be scaled down until the entire image fits"
+msgstr "Die Bilder werden nach unten skaliert, bis das gesamte Bild passt. (kein Ausschnitt) "
+
+msgid "Images will be scaled to fill the display, centered and cropped"
+msgstr "Bilder werden skaliert auf ein Vollbild, zentriert und geschnitten"
+
+msgid "Images will scale to fill the height of the display"
+msgstr "Die Bilder werden vertikal skaliert bis zur Hoehe des Bildschirms"
+
+msgid "Images will scale to fill the width of the display"
+msgstr "Die Bilder werden horizontal skaliert bis zur Breite des Bildschirms"
+
+msgid "Import Folder"
+msgstr "Ordner importieren"
+
+msgid "Import metadata"
+msgstr "Metadaten importieren"
+
+msgid "Import via cURL failed."
+msgstr "Import via cURL abgebrochen"
+
+msgid "Important : Could causes problem at some browser. Please recheck your page."
+msgstr "Wichtig : Es könnten Probleme bei einigen Browser entstehen. Unbedingt Seite danach prüfen."
+
+msgid "In order to update, we need to confirm that you are still an active member. You'll be redirected to our site, prompted for the email address you used during purchase, and returned here for the update. {2}This is part of a new update mechanism, and you'll only need to do it once."
+msgstr "Um zu aktualisieren müssen Sie bestätigen, dass Sie ein aktives Mitglied sind. Sie werden dazu auf unsere Website geleitet und aufgefordert die Email Adresse einzugeben, die beim Kauf verwendet wurde. Danach werden Sie wieder hierher geleitet und können das Update ausführen. {2} Das ist ein neuer Update Kontrollmechanismus, den Sie nur einmal ausführen müssen. "
+
+msgid "Insert into Post"
+msgstr "In den Beitrag einfügen"
+
+msgid "Installing package {1} of {0}..."
+msgstr "Installiere Paket {1} von {0}..."
+
+msgid "Integrate slideshow"
+msgstr "Slideshow verwenden"
+
+msgid "Integrate the flash based slideshow for all flash supported devices"
+msgstr "Verwende die Flash Slideshow für alle Flash-unterstützte Geräte"
+
+msgid "Interval"
+msgstr "Interval"
+
+msgid "Invalid Displayed Gallery"
+msgstr "Defekte Galerie wird angezeigt"
+
+msgid "Invalid MediaRSS command"
+msgstr "Ungültiger Media-RSS-Befehl"
+
+msgid "Invalid URL Provided."
+msgstr "Ungültige URL"
+
+msgid "Invalid request"
+msgstr "Ungültige Anfrage"
+
+msgid "Invalid upload. Error Code : "
+msgstr "Ungültiger Upload. Fehler Code :"
+
+msgid "It is recommended that your images be resized to be web friendly"
+msgstr "Es ist empfehlenswert Deine Bilder webgerecht zu formatieren. (Breite x Höhe und Schwere KB)"
+
+msgid "Items per page"
+msgstr "Produkte pro Seite"
+
+msgid "JavaScript Thumbnail effect"
+msgstr "JavaScript Vorschaubild Effekt"
+
+msgid "Keep images in original location."
+msgstr "Bilder im ursprünglichen Speicherort belassen."
+
+msgid "Keywords"
+msgstr "Schlüsselwörter"
+
+msgid "L O A D I N G"
+msgstr "B I T T E &nbsp;&nbsp;W A R T E N"
+
+msgid "Landscape images will fill the display, but scale portraits to fit"
+msgstr "Horizontal (Querformat) ausgerichtete Bilder sind Vollbilder im Bildschirm aber vertikal (Hochformat) ausgerichtete Bilder werden geschnitten"
+
+msgid "Last modified"
+msgstr "Zuletzt geändert"
+
+msgid "LazyLoad Gallery Engine"
+msgstr "Galerie lädt nur im Bildschirm sichtbare Bilder (Performance Steigerung)"
+
+msgid "Least used"
+msgstr "Zuletzt benutzt"
+
+msgid "Leave a comment"
+msgstr "Hinterlasse einen Kommentar"
+
+msgid "Left"
+msgstr "Links"
+
+msgid "Lightbox"
+msgstr "Lightbox"
+
+msgid "Lightbox Effects"
+msgstr "Lightbox Effekte"
+
+msgid "Link"
+msgstr "Link"
+
+msgid "Link Code line"
+msgstr "Link-Code-Zeile"
+
+msgid "Link to page:"
+msgstr "Link zur Seite:"
+
+msgid "Link to the main image feed"
+msgstr "Link zum Bilder-Feed"
+
+msgid "List of default sizes used for thumbnails and images"
+msgstr "Derzeit gibt es keine Empfehlungslisten für Vorschaubilder und Bilder."
+
+msgid "Loading&#8230;"
+msgstr "Lade&#8230;"
+
+msgid "Loading..."
+msgstr "Wird geladen..."
+
+msgid "Location"
+msgstr "Ort"
+
+msgid "MYSQL Version"
+msgstr "MySQL Version"
+
+msgid "Main NextGEN Gallery overview"
+msgstr "NextGEN Galerie Übersicht"
+
+msgid "Main Page (no parent)"
+msgstr "Hauptseite (keine Eltern)"
+
+msgid "Make"
+msgstr "Hersteller"
+
+msgid "Manage Albums"
+msgstr "Verwalte Alben"
+
+msgid "Manage Galleries"
+msgstr "Galerien verwalten"
+
+msgid "Manage Tags"
+msgstr "Tags verwalten"
+
+msgid "Manage gallery"
+msgstr "Galerie verwalten"
+
+msgid "Manage image tags"
+msgstr "Verwalte Bilder-Stichwörter"
+
+msgid "Manage others gallery"
+msgstr "Alle Galerien verwalten"
+
+msgid "Manage tags"
+msgstr "Verwalte Stichwörter"
+
+msgid "Match with"
+msgstr "Vergleiche mit"
+
+msgid "Max. number of images"
+msgstr "Max. Anzahl der Bilder"
+
+msgid "Maximize the widget content"
+msgstr "Maximiere die Widgets"
+
+msgid "Maximum # of related images to display"
+msgstr "Maximale Anzeige # von ähnlichen Bildern"
+
+msgid "Maximum dimensions"
+msgstr "Größte Dimensionen"
+
+msgid "Maximum image count"
+msgstr "Maximale Bilderzahl"
+
+msgid "Maximum image width"
+msgstr "Maximale Bildbreite"
+
+msgid "Maximum number of galleries or sub-albums to appear on a single page"
+msgstr "Maximale Anzahl von Galerien oder Unteralbums die auf einer Einzelseite angezeigt werden"
+
+msgid "Maximum number of images to display with recent or random sources"
+msgstr "Maximale Anzahl von Bildern mit den aktuellsten oder zufälligen Einstellungen"
+
+msgid "Maximum number of tags"
+msgstr "Maximale Anzahl Schlagwörter"
+
+msgid "Measured in pixels"
+msgstr "Gemessen in Pixel"
+
+msgid "Measured in seconds"
+msgstr "Gemessen in Sekunden"
+
+msgid "Media RSS"
+msgstr "Media RSS"
+
+msgid "Memory exceeded. Please try another smaller file."
+msgstr "Speicher überschritten. Bitte verkleinere das Bild zuerst"
+
+msgid "Memory usage"
+msgstr "Speicherverbrauch"
+
+msgid "Merge tag(s) &laquo;%1$s&raquo; to &laquo;%2$s&raquo;. %3$s objects edited."
+msgstr "Stichwörter &laquo;%1$s&raquo; bis &laquo;%2$s&raquo; zusammengeführt. %3$s Objekte geändert."
+
+msgid "Meta"
+msgstr "Meta"
+
+msgid "Meta Data"
+msgstr "Metadaten"
+
+msgid "Meta data"
+msgstr "Metadaten"
+
+msgid "Minimize the widget content"
+msgstr "Minimiere die Widgets"
+
+msgid "Miscellaneous"
+msgstr "Verschiedenes"
+
+msgid "Missing a temporary folder"
+msgstr "Konnte temporäres Verzeichnis nicht finden"
+
+msgid "Missing parameters"
+msgstr "Parameter werden  vermisst"
+
+msgid "More Help & Info"
+msgstr "Weitere Hilfe & Informationen"
+
+msgid "More settings"
+msgstr "Mehr Einstellungen"
+
+msgid "Most popular"
+msgstr "Beliebteste Stichwörter"
+
+msgid "Move image to..."
+msgstr "Verschiebe nach..."
+
+msgid "Move to..."
+msgstr "Verschiebe nach..."
+
+msgid "Moved %1$s picture(s) to gallery : %2$s ."
+msgstr " %1$s Bild(er) in Galerie : %2$s verschoben."
+
+msgid "N/A"
+msgstr "N/A"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Necessary for commenting to be enabled"
+msgstr "Um Kommentare zu ermöglichen bitte aktivieren"
+
+msgid "Network Options"
+msgstr "Netzwerk Optionen"
+
+msgid "Network settings"
+msgstr "Netzwerk Einstellungen"
+
+msgid "Never"
+msgstr "Niemals"
+
+msgid "New Gallery"
+msgstr "Neue Galerie"
+
+msgid "New gallery page ID"
+msgstr "Neue Galerie Seiten ID"
+
+msgid "New tag name(s):"
+msgstr "Neuer Name für das Stichwort"
+
+msgid "Newsfeed could not be loaded.  Check the <a href=\"%s\">front page</a> to check for updates."
+msgstr "Der Newsfeed kann nicht geladen werden. Schaue auf die <a href=\"%s\">Hauptseite</a>, um Updates mitzubekommen."
+
+msgid "Next"
+msgstr "Vor"
+
+msgid "Next tags"
+msgstr "Nächstes Stichwort"
+
+msgid "NextGEN Attach Interface"
+msgstr "NextGEN Schnittstelle"
+
+msgid "NextGEN Gallery"
+msgstr "NextGEN Gallery"
+
+msgid "NextGEN Gallery & Album Settings"
+msgstr "NextGEN  Galerie &amp; Album Einstellungen"
+
+msgid "NextGEN Gallery - Attach To Post"
+msgstr "NextGEN Gallery - Beitrag schreiben"
+
+msgid "NextGEN Gallery : Tables could not created, please check your database settings"
+msgstr "NextGEN Gallery : Tabellen konnten nicht erstellt werden, überprüfe Deine Datenbank"
+
+msgid "NextGEN Gallery Overview"
+msgstr "NextGEN Gallery Übersicht"
+
+msgid "NextGEN Gallery contains some functions which are only available under PHP 5.2. You are using the old PHP 4 version, upgrade now! It's no longer supported by the PHP group. Many shared hosting providers offer both PHP 4 and PHP 5, running simultaneously. Ask your provider if they can do this."
+msgstr "NextGEN Gallery enthält einige Funktionen, die nur unter PHP 5.2 verfügbar sind. Du nutzt immer noch die alte PHP 4 Version. Bitte aktualisiere so bald wie möglich diese Version, sie wird nicht mehr gepflegt und weiterentwicklelt. Die meisten Hoster bieten bereits PHP5 an. Bitte kontaktiere Deinen Provider und frag kurz nach, ob sie ein Update durchführen können."
+
+msgid "NextGEN Gallery is one of the most popular Wordpress plugins of all time with over 9 million downloads. It is developed and supported by Photocrati Media. We'd like to offer a special thanks to Alex Rabe, who first developed the plugin and maintained it through 2011."
+msgstr "NextGEN Gallery ist eines der populärsten WordPress Plugins mit über 9 Millionen Downloads. Es ist entwickelt und unterstützt von Photocrati Media. Gerne sagen wir besondere Dankesworte zu Alex Rabe, der das Plugin zuerst entwickelt und bis 2011 im Besitz hatte. "
+
+msgid "NextGEN Media RSS"
+msgstr "NextGEN Media RSS"
+
+msgid "NextGEN Pro Albums"
+msgstr "NextGen Pro Bilderalben"
+
+msgid "NextGEN Pro Blog Gallery"
+msgstr "NextGEN Pro Blog Galerie"
+
+msgid "NextGEN Pro Film"
+msgstr "NextGen Pro Film"
+
+msgid "NextGEN Pro Horizontal Filmstrip"
+msgstr "NextGen Pro Horizontale Filmstreifen"
+
+msgid "NextGEN Pro Lightbox"
+msgstr "NextGen Pro Lightbox Technik"
+
+msgid "NextGEN Pro Masonry"
+msgstr "NextGen Pro Masonry (Bildet Bilder ab in vertikaler und horizontaler Position ab)"
+
+msgid "NextGEN Slideshow"
+msgstr "NextGEN-Diashow"
+
+msgid "NextGEN Widget"
+msgstr "NextGEN-Widget"
+
+msgid "No"
+msgstr "Nein"
+
+msgid "No GD support"
+msgstr "Keine GD Unterstützung"
+
+msgid "No album ID has been provided as parameter"
+msgstr "Es wurde kein Album als Parameter übergeben"
+
+msgid "No album selected"
+msgstr "Kein Album ausgewählt"
+
+msgid "No album selected!"
+msgstr "Kein Album ausgewählt"
+
+msgid "No display type selected"
+msgstr "Kein Anzeigentyp gewählt"
+
+msgid "No entries found"
+msgstr "Keine Einträge gefunden"
+
+msgid "No exif data"
+msgstr "Keine Exif-Daten"
+
+msgid "No file was uploaded"
+msgstr "Keinen Datei wurde geladen"
+
+msgid "No galleries have been yet created."
+msgstr "Keine Galerie wurde derzeit erstellt."
+
+msgid "No gallery"
+msgstr "Keine Galerie"
+
+msgid "No gallery selected !"
+msgstr "Keine Galerie ausgewählt !"
+
+msgid "No images selected"
+msgstr "Keine Bilder ausgewählt"
+
+msgid "No meta data saved"
+msgstr "Keine Metadaten gespeichert"
+
+msgid "No new slug(s) specified!"
+msgstr "Keine neuen Stichwörter ausgewählt"
+
+msgid "No new tag specified!"
+msgstr "Kein neues Stichwort definiert!"
+
+msgid "No new/old valid tag specified!"
+msgstr "Kein neues Stichwort definiert!"
+
+msgid "No objects (post/page) found for specified old tags."
+msgstr "Keine Objekte (Seite/Beitrag) enthält das ausgewählte Stichwort"
+
+msgid "No permission to "
+msgstr "Keine Berechtigung um"
+
+msgid "No picture"
+msgstr "Kein Bild"
+
+msgid "No slug edited."
+msgstr "Kein Stichwort geändert"
+
+msgid "No tag deleted."
+msgstr "Kein Stichwort gelöscht"
+
+msgid "No tag merged."
+msgstr "Keine Stichwörter zusammengeführt."
+
+msgid "No tag renamed."
+msgstr "Kein Stichwort umbenannt."
+
+msgid "No tag specified!"
+msgstr "Kein Stichwort angegeben"
+
+msgid "No updates available. You are using the latest version of Photocrati."
+msgstr "Keine Updates verfügbar. Sie nutzen die aktuelle Version von Photocrati."
+
+msgid "No valid URL path "
+msgstr "Kein gültiger URL-Pfad"
+
+msgid "No valid gallery name!"
+msgstr "Kein gültiger Galerie-Name!"
+
+msgid "No valid new tag."
+msgstr "Kein gültiges Stichwort"
+
+msgid "None"
+msgstr "Keiner"
+
+msgid "Not fired"
+msgstr "Nicht ausgelöst"
+
+msgid "Not linked"
+msgstr "Nicht verlinkt"
+
+msgid "Not set"
+msgstr "Nicht gesetzt"
+
+msgid "Note : Based on your server memory limit you should not upload larger images then <strong>%d x %d</strong> pixel"
+msgstr "Hinweis: Basierend auf der Speicherbegrenzung auf dem Server, solltest Du keine Bilder grösser als <strong>%d x %d</strong> Pixel hochladen"
+
+msgid "Number of columns"
+msgstr "Anzahl der Spalten"
+
+msgid "Number of columns to display"
+msgstr "Anzahl Spalten "
+
+msgid "Number of images per page"
+msgstr "Anzahl der Bilder pro Seite"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Object didn't contain correct data"
+msgstr "Das Objekt enhält nicht die notwendigen Daten"
+
+msgid "Off"
+msgstr "Aus"
+
+msgid "Offset"
+msgstr "Abstand"
+
+msgid "Offset:"
+msgstr "Abstand:"
+
+msgid "On"
+msgstr "An"
+
+msgid "Only apply to NextGEN and WordPress images"
+msgstr "Das gilt nur für NextGEN und WordPress Bilder"
+
+msgid "Only apply to NextGEN images"
+msgstr "Das gilt nur für NextGEN Bilder"
+
+msgid "Only which are listed"
+msgstr "Nur gelistete"
+
+msgid "Only which are not listed"
+msgstr "Nur ungelistete"
+
+msgid "Oops, no such file exists! Double check the name and try again, merci."
+msgstr "Oha, eine solche Datei existiert nicht! Bitte überprüfe den Namen und probiere es erneut. Danke."
+
+msgid "Opacity:"
+msgstr "Transparenz:"
+
+msgid "Opaque"
+msgstr "Transparenz"
+
+msgid "Operating System"
+msgstr "Betriebssystem"
+
+msgid "Operation successful. Please clear your browser cache."
+msgstr "Vorschaubilder erfolgreich erstellt. Bitte Browser-Cache löschen."
+
+msgid "Original images"
+msgstr "Original Bilder"
+
+msgid "Other Options"
+msgstr "Andere Optionen"
+
+msgid "Override image settings"
+msgstr "Bild-Einstellungen überschreiben"
+
+msgid "Override thumbnail settings"
+msgstr "Vorschaubild-Einstellungen überschreiben"
+
+msgid "Overriding the image settings will create an additional set of images"
+msgstr "Das überschreiben der Bildeinstellungen erzeugt ein zusätzliches Bilderset"
+
+msgid "Overview"
+msgstr "Übersicht"
+
+msgid "Overwrite"
+msgstr "Überschreiben"
+
+msgid "Overwrite tags"
+msgstr "Stichwörter überschreiben"
+
+msgid "PCRE Backtracking Limit"
+msgstr "PCRE Backtracking Limit"
+
+msgid "PHP Allow URL fopen"
+msgstr "PHP Allow URL fopen"
+
+msgid "PHP Exif support"
+msgstr "PHP Exif Modul"
+
+msgid "PHP IPTC support"
+msgstr "PHP IPTC Modul"
+
+msgid "PHP Max Post Size"
+msgstr "PHP Max Post Größe"
+
+msgid "PHP Max Script Execute Time"
+msgstr "PHP Max Script Execute Time"
+
+msgid "PHP Max Upload Size"
+msgstr "PHP Max Upload Größe"
+
+msgid "PHP Memory Limit"
+msgstr "PHP Memory Limit"
+
+msgid "PHP Safe Mode"
+msgstr "PHP Safe Mode"
+
+msgid "PHP Version"
+msgstr "PHP Version"
+
+msgid "PHP XML support"
+msgstr "PHP XML Modul"
+
+msgid "Padding"
+msgstr "Innenabstand"
+
+msgid "Page"
+msgstr "Seite"
+
+msgid "Page ID"
+msgstr "Seiten-ID"
+
+msgid "Page Link to"
+msgstr "Seite verlinkt zu"
+
+msgid "Pan cropped images"
+msgstr "Beschnittene Breitwandbilder"
+
+msgid "Pan images"
+msgstr "Breitwandbilder"
+
+msgid "Path to the JW Image Rotator (URL)"
+msgstr "Pfad zum JW Image Rotator (URL)"
+
+msgid "Pause on interaction"
+msgstr "Pause bei Interaktion"
+
+msgid "Percent"
+msgstr "Prozent"
+
+msgid "Permalink slug"
+msgstr "Permalink Slug"
+
+msgid "Photocrati"
+msgstr "Photocrati"
+
+msgid "Photocrati Auto Update"
+msgstr "Photocrati Automatisches Update"
+
+msgid "Photocrati Auto Update Admin"
+msgstr "Photocrati Administrator Automatisches Update"
+
+msgid "Photocrati Updates"
+msgstr "Photocrati Updates"
+
+msgid "Photos"
+msgstr "Fotos"
+
+msgid "Piclens link text"
+msgstr "Piclens Link-Text"
+
+msgid "Picture"
+msgstr "Bild"
+
+msgid "Picture tag"
+msgstr "Bilder-Stichwort"
+
+msgid "Picture tag: %2$l."
+msgstr "Bilder-Stichwort: %2$l."
+
+msgid "Pictures deleted successfully "
+msgstr "Bilder erfolgreich gelöscht"
+
+msgid "Pixels"
+msgstr "Pixel"
+
+msgid "Place any custom stylesheets in <strong>wp-content/ngg_styles</strong><br/>All stylesheets must contain a <a href=' onclick='javascript:alert(\"/*\\nCSS Name: Example\\nDescription: This is an example stylesheet\\nAuthor: John Smith\\nVersion: 1.0\\n*/\");'>file header</a>"
+msgstr "Patziere eine eigene CSS Anweisung im Ordner <strong>wp-content/ngg_styles</strong><br/>Eine eigene CSS Anweisung muss einen sogenannten <a href=' onclick='javascript:alert(\"/*\\nCSS Name: Example\\nDescription: This is an example stylesheet\\nAuthor: John Smith\\nVersion: 1.0\\n*/\");'>Dateikopf</a> wie im Beispiel enthalten."
+
+msgid "Plain"
+msgstr "Ebene"
+
+msgid "Please click \"Works\" on WordPress.org"
+msgstr "Bitte klicke \"Works\" auf WordPress.org"
+
+msgid "Please install &amp; activate <a href=\"http://wordpress.org/plugins/nextgen-gallery/\" target=\"_blank\">NextGEN Gallery</a> to allow NextGEN Gallery Pro to work."
+msgstr "Bitte installiere &amp; aktiviere zuerst die <a href=\"http://wordpress.org/plugins/nextgen-gallery/\" target=\"_blank\">NextGEN Gallery</a> um NextGEN Gallery Pro in Betrieb zu nehmen."
+
+msgid "Please note : If you change the settings, you need to recreate the thumbnails under -> Manage Gallery ."
+msgstr "Bitte beachten : Änderungen der Einstellungen werden erst übernommen, wenn Du neue Vorschaubilder unter -> \"Gallery verwalten\" erstellst"
+
+msgid "Please note : You can only activate the watermark under -> Manage Gallery . This action cannot be undone."
+msgstr "Bitte beachten : Das Wasserzeichen kann nur unter der Galerieverwaltung gesetzt werden. "
+
+msgid "Portrait images will fill the display, but scale landscapes to fit"
+msgstr "Vertikal (Hochformat) ausgerichtete Bilder sind Vollbilder im Bildschirm aber horizontal (Querformat) ausgerichtete Bilder werden geschnitten"
+
+msgid "Position"
+msgstr "Position"
+
+msgid "Position:"
+msgstr "Position:"
+
+msgid "Post title"
+msgstr "Beitragstitel"
+
+msgid "Preparing upgrade process..."
+msgstr "Der Upgrade Prozess wird vorbereitet..."
+
+msgid "Preset styles to customize the display. Selecting an option may reset some color fields."
+msgstr "CSS Styles zurücksetzen um das Aussehen anzupassen. Bei Auswahl dieser Option können vorher gewählte Farben verloren gehen. "
+
+msgid "Presort"
+msgstr "Vorsortieren"
+
+msgid "Press the button below to search for the JW Image Rotator"
+msgstr "Den Button unten nutzen um den JW Image Rotator zu suchen"
+
+msgid "Preview"
+msgstr "Vorschau"
+
+msgid "Preview image:"
+msgstr "Vorschaubild:"
+
+msgid "Preview of saved settings:"
+msgstr "Vorschau der gespeicherten Einstellungen:"
+
+msgid "Previous tags"
+msgstr "Vorheriges Stichwort"
+
+msgid "Proceed now"
+msgstr "Jetzt durchführen"
+
+msgid "Program tool"
+msgstr "Programm"
+
+msgid "Protect Images"
+msgstr "Bilder Downloadschutz"
+
+msgid "Protect all site images:"
+msgstr "Schalte den Downloadschutz für alle Bilder auf der Seite ein:"
+
+msgid "Protect gallery images:"
+msgstr "Schütze Galeriebilder:"
+
+msgid "Protect lightbox pop-ups:"
+msgstr "Schütze Lightbox Bilder:"
+
+msgid "Protect whole site:"
+msgstr "Schalte den Downloadschutz für die ganze Seite ein:"
+
+msgid "Protects images from being stored locally by preventing right clicks and drag &amp; drop of the images"
+msgstr "Schützt Bilder vor einem unbefugten Download durch Rechtsklick oder kopieren der Bilder"
+
+msgid "Provides Photocrati styled albums for NextGEN Gallery"
+msgstr "Bietet von Photocrati gestylte Alben für die NextGEN Galerie"
+
+msgid "Provides Photocrati's Blog Style gallery type for NextGEN Gallery"
+msgstr "Bietet den Photocrati Blog Stil Galerie Typ für die NextGEN Galerie"
+
+msgid "Provides Photocrati's Horizontal Filmstrip for NextGEN Gallery"
+msgstr "Bietet die Photocrati Horizontal Filmstreifen Technik für die NextEN-Galerie"
+
+msgid "Provides a film-like gallery for NextGEN Gallery"
+msgstr "Bietet eine Photocrati Film Galerie für die NextGEN Gallerie"
+
+msgid "Provides a lightbox with integrated commenting, social sharing, and e-commerce functionality"
+msgstr "Bietet eine Lightbox mit integrierter Kommentarfunktion, Social Buttons und E-Commerce Funktionalität"
+
+msgid "Provides an AJAX admin interface to sequentially and progressively download and install updates"
+msgstr "Bietet eine AJAX-Admin-Interface, um nacheinander und schrittweise Updates herunterladen und zu installieren"
+
+msgid "Provides an engine for galleries that require lazyload capabilities"
+msgstr "Nur im Bildschirm sichtbare Bilder werden mit dieser Technik geladen (Performance Steigerung)"
+
+msgid "Provides automatic updates"
+msgstr "Stellt automatische Updates bereit"
+
+msgid "Provides integration with several JavaScript lightbox effect libraries"
+msgstr "Bietet die Integration mit mehreren JavaScript Lightbox-Effekt-Bibliotheken"
+
+msgid "Provides support for displaying galleries using Galleria Themes"
+msgstr "Bietet Support für die Anzeige von Bildergalerien innerhalb der NextGen Gallery"
+
+msgid "Provides the NextGEN Pro Masonry Display Type"
+msgstr "Bietet den Photocrati NextGEN Pro Masonry Abbildungs Typ (Horizontal und vertikal zusammen)"
+
+msgid "Province/State"
+msgstr "Staat / PLZ"
+
+msgid "Publish"
+msgstr "Veröffentlichen"
+
+msgid "Publish this image"
+msgstr "Bild veröffentlichen"
+
+msgid "Published a new post"
+msgstr "Veröffentliche einen neuen Beitrag"
+
+msgid "Quality:"
+msgstr "Qualität:"
+
+msgid "Quickly move the image into the background color, then fade into the next image"
+msgstr "Schneller Wechsel vom Bild zur Hintergrundfarbe, dann Wechsel zum folgenden Bild "
+
+msgid "Quickly removes the image into background color, then fades the next image"
+msgstr "Das Bild wechselt schnell zur Hintergrundfarbe und dann Wechsel zu weiterem Bild"
+
+msgid "Rebuild album structure : %s / %s albums"
+msgstr "Erzeuge Permalinks für Alben : %s / %s Alben"
+
+msgid "Rebuild gallery structure : %s / %s galleries"
+msgstr "Erzeuge Permalinks für Galerien : %s / %s Galerien"
+
+msgid "Rebuild image structure : %s / %s images"
+msgstr "Erzeuge Permalinks für Bilder : %s / %s Bilder"
+
+msgid "Recover"
+msgstr "Rücksetzen"
+
+msgid "Recover from backup"
+msgstr "Original wiederherstellen"
+
+msgid "Recover image from backup"
+msgstr "Original wiederherstellen"
+
+msgid "Refresh preview image"
+msgstr "Das Vorschaubild aktualisieren"
+
+msgid "Related images for"
+msgstr "Verwandte Bilder von"
+
+msgid "Reload page"
+msgstr "Seite neu laden"
+
+msgid "Remove featured image"
+msgstr "Entferne das empfohlene Bild"
+
+msgid "Rename"
+msgstr "Umbenennen"
+
+msgid "Rename Tag"
+msgstr "Schlagwort umbenennen"
+
+msgid "Rename failed"
+msgstr "Konnte nicht umbenannt werden"
+
+msgid "Renamed tag(s) &laquo;%1$s&raquo; to &laquo;%2$s&raquo;"
+msgstr "Es wurden die Stichwörter &laquo;%1$s&raquo; bis &laquo;%2$s&raquo; umbenannt"
+
+msgid "Renew my membership"
+msgstr "Meine Mitgliedschaft erneuern"
+
+msgid "Replace all existing options and gallery options with their default settings"
+msgstr "Ersetze alle existierenden Optionen und Galerie Optionen Optionen mit den Standard Einstellungen"
+
+msgid "Reply"
+msgstr "Antworten"
+
+msgid "Reset Options"
+msgstr "Standardeinstellungen wiederherstellen"
+
+msgid "Reset all options to default settings"
+msgstr "Alle Optionen zu den Standard Einstellungen zurücksetzen"
+
+msgid "Reset all options to default settings?\\n\\nChoose [Cancel] to Stop, [OK] to proceed."
+msgstr "Alle Optionen zu Standard zurücksetzen ?\\n\\nWähle [Cancel] um abzubrechen, [OK] zum Fortfahren."
+
+msgid "Reset settings"
+msgstr "Einstellungen zurücksetzen"
+
+msgid "Resize Images"
+msgstr "Bilder verkleinern"
+
+msgid "Resize Images to"
+msgstr "Verkleinere Bilder auf"
+
+msgid "Resize images"
+msgstr "Bilder verkleinern"
+
+msgid "Return to dashboard"
+msgstr "Zurück zum Dashboard gehen"
+
+msgid "Right"
+msgstr "Rechts"
+
+msgid "Roles & Capabilities"
+msgstr "Rollen & Zugriffsrechte freischalten"
+
+msgid "Rollover / Active Color"
+msgstr "Rollover / Aktiv (Link) Farbe"
+
+msgid "Rollover / active"
+msgstr "Rollover / Aktiv "
+
+msgid "Rotate"
+msgstr "Drehen"
+
+msgid "Rotate images"
+msgstr "Bild drehen"
+
+msgid "Rotate images clockwise"
+msgstr "Rechts drehen"
+
+msgid "Rotate images counter-clockwise"
+msgstr "Links drehen"
+
+msgid "Router slug"
+msgstr "Router Slug"
+
+msgid "SAFE MODE Restriction in effect! You need to create the folder <strong>%s</strong> manually"
+msgstr "SAFE MODE Einschränkungen ist aktiv. Du musst das Verzeichnis <strong>%s</strong> manuell anlegen."
+
+msgid "SQL Mode"
+msgstr "SQL Modus"
+
+msgid "Save Changes"
+msgstr "Änderungen speichern"
+
+msgid "Save all changes"
+msgstr "Änderungen speichern"
+
+msgid "Scan Folder for new images"
+msgstr "Überprüfe Verzeichnis nach neuen Bildern"
+
+msgid "Screen"
+msgstr "Bildschirm"
+
+msgid "Screen Color"
+msgstr "Seiten-Farbe"
+
+msgid "Search Images"
+msgstr "Suche Bilder"
+
+msgid "Search now"
+msgstr "Suche jetzt"
+
+msgid "Search results for &#8220;%s&#8221;"
+msgstr "Suchergebinsse für &#8220;%s&#8221;"
+
+msgid "Search tags"
+msgstr "Suche nach Stichwörter"
+
+msgid "Security error."
+msgstr "Sicherheitsfehler."
+
+msgid "See here for more information about the effects :"
+msgstr "Hier bekommst du mehr Informationen über die Effekte :"
+
+msgid "Select &#187;"
+msgstr "Wähle &#187;"
+
+msgid "Select :"
+msgstr "Wähle :"
+
+msgid "Select Color"
+msgstr "Farbe wählen"
+
+msgid "Select Gallery:"
+msgstr "Wähle Galerie"
+
+msgid "Select a display type"
+msgstr "Layout auswählen"
+
+msgid "Select a folder to import. The folder name will be used as the title of the gallery."
+msgstr "W&auml;hle einen Ordner aus um ihn zu importieren. Der Name des Ordners wird als Galerie Name eingetragen."
+
+msgid "Select a preview image:"
+msgstr "Wähle Vorschaubild:"
+
+msgid "Select album"
+msgstr "Wähle Album"
+
+msgid "Select gallery"
+msgstr "Wähle Galerie"
+
+msgid "Select graphic library"
+msgstr "Wähle Grafik-Bibliothek"
+
+msgid "Select the area for the thumbnail from the picture on the left."
+msgstr "Wähle den Ausschnitt für das Vorschaubild innerhalb des Bildes"
+
+msgid "Select the destination gallery:"
+msgstr "Galerie auswählen:"
+
+msgid "Select the lowest role which should be able to access the following capabilities. NextGEN Gallery supports the standard roles from WordPress."
+msgstr "Wähle die niedrigste Rolle aus, die Zugriff haben soll. NextGEN Gallery unterstützt nur die Standard-Wordpress-Rollen-Fähigkeiten von WordPress."
+
+msgid "Select with the mouse the area for the new thumbnail"
+msgstr "Wähle mit der Maus den Bereich für das neue Vorschaubild"
+
+msgid "Separate picture tags with commas."
+msgstr "Trenne Stichwörter mittels Komma"
+
+msgid "Server"
+msgstr "Server"
+
+msgid "Server Settings"
+msgstr "Server- Einstellungen"
+
+msgid "Set NextGEN featured image"
+msgstr "Zeige das NextGEN empfohlene Bild"
+
+msgid "Set featured image"
+msgstr "Zeige empfohlenes Bild"
+
+msgid "Set fix dimension"
+msgstr "Setze feste Größe"
+
+msgid "Set fix dimension?"
+msgstr "Feste Größe setzen?"
+
+msgid "Set watermark"
+msgstr "Wasserzeichen setzen"
+
+msgid "Settings for the JW Image Rotator"
+msgstr "JW-Image-Rotator Einstellungen"
+
+msgid "Should work if the gallery is bellow the blog.dir"
+msgstr "Sollte funktionieren, wenn die Galerien sich unterhalb blog.dir befinden"
+
+msgid "Show"
+msgstr "Zeige"
+
+msgid "Show / hide used galleries"
+msgstr "Zeige / Verstecke verwendete Galerien"
+
+msgid "Show :"
+msgstr "Zeige als :"
+
+msgid "Show ImageBrowser"
+msgstr "Zeige Bilder-Browser"
+
+msgid "Show Media RSS icon"
+msgstr "Zeige Media RSS Icon"
+
+msgid "Show Related Images on Posts?"
+msgstr "Zeige ähnliche Bilder in Beiträgen"
+
+msgid "Show Update Log"
+msgstr "Zeige das Update Protokoll"
+
+msgid "Show a NextGEN Gallery Slideshow"
+msgstr "Binde eine NextGEN-Gallery-Slideshow ein"
+
+msgid "Show captions"
+msgstr "Beschriftung zeigen"
+
+msgid "Show first"
+msgstr "Zeige als Erstes"
+
+msgid "Show loading icon"
+msgstr "Zeige Lade-Bildchen"
+
+msgid "Show meta data"
+msgstr "Metadaten zeigen"
+
+msgid "Show navigation bar"
+msgstr "Zeige Navigations-Leiste"
+
+msgid "Show next image on click"
+msgstr "Zeige nächstes Bild bei Klick"
+
+msgid "Show piclens link"
+msgstr "Zeige den Piclens Bildtext"
+
+msgid "Show play controls"
+msgstr "Steuerkontrollen zeigen"
+
+msgid "Show slideshow link"
+msgstr "Zeige den Slideshow Link"
+
+msgid "Show the Media RSS link"
+msgstr "Zeige den globalen Media RSS Link"
+
+msgid "Show thumbnail link"
+msgstr "Zeige den Link zum Vorschaubild"
+
+msgid "Shuffle"
+msgstr "Stapeln"
+
+msgid "Shuffle mode"
+msgstr "Shuffle Modus"
+
+msgid "Shutter"
+msgstr "Shutter"
+
+msgid "Shutter speed"
+msgstr "Belichtungszeit"
+
+msgid "Sidebar background color"
+msgstr "Hintergrund (BG) Farbe der Seitenleiste"
+
+msgid "Single picture"
+msgstr "Einzelbilder"
+
+msgid "Singlepic"
+msgstr "Einzelbilder"
+
+msgid "Site Protection"
+msgstr "Downloadschutz"
+
+msgid "Size"
+msgstr "Größe"
+
+msgid "Size List"
+msgstr "Größentabelle"
+
+msgid "Size of the image"
+msgstr "Größe des Bildes"
+
+msgid "Slide images depending on image position"
+msgstr "Verschiebt Bilder je nach der Bildposition (von links, von rechts, von oben oder unten)"
+
+msgid "Slides the images depending on image position"
+msgstr "Verschiebt die Bilder je nach Bildposition (von links, von rechts, von oben oder unten)"
+
+msgid "Slideshow"
+msgstr "Slideshow"
+
+msgid "Slideshow link text"
+msgstr "Slideshow Link-Text"
+
+msgid "Slideshow speed"
+msgstr "Slideshow Geschwindigkeit"
+
+msgid "Slideshows require the&nbsp;<a href=\"http://www.macromedia.com/go/getflashplayer\">Flash Player</a>&nbsp;and a&nbsp;<a href=\"http://www.mozilla.com/firefox/\">browser with Javascript support</a>."
+msgstr "Slideshow erfordert den&nbsp;<a href=\"http://www.macromedia.com/go/getflashplayer\">Flash Player</a>&nbsp;und einen&nbsp;<a href=\"http://www.mozilla.com/firefox/\">Browser mit Javascript Unterstützung</a>."
+
+msgid "Slug(s) to set:"
+msgstr "Schlagwörter setzen:"
+
+msgid "Some folders/files could not renamed, please recheck the permission and rescan the folder in the manage gallery section."
+msgstr "Einige Verzeichnisse / Bilder konnten nicht umbenannt werden, bitte überprüfe die Zugriffsrechte und scanne dann das Verzeichnis neu ein."
+
+msgid "Sorry, NextGEN Gallery works only with a Memory Limit of 16 MB or higher"
+msgstr "Tut mir leid, aber NextGEN-Galerie benötigt mindestens 16MB Speicher (Memory Limit) oder mehr"
+
+msgid "Sorry, NextGEN Gallery works only with a role called administrator"
+msgstr "Tut mir leid, aber NextGEN Gallery benötigt zwingend die Rolle \"Administrator\""
+
+msgid "Sorry, you have no access here"
+msgstr "Sorry, Du hast nicht genügend Rechte"
+
+msgid "Sorry, you have used your space allocation. Please delete some files to upload more files."
+msgstr "Schade, Dein freier Speicher scheint aufgebraucht zu sein. Bitte lösche zuerst ein paar Bilder."
+
+msgid "Sorry, you must be able to manage galleries"
+msgstr "Sorry, Du hast nicht das Recht, diese Galerie zu bearbeiten"
+
+msgid "Sort Gallery"
+msgstr "Sortiere Bilder"
+
+msgid "Sort Order:"
+msgstr "Sortierung :"
+
+msgid "Sort direction"
+msgstr "Sortierreihenfolge"
+
+msgid "Sort gallery"
+msgstr "Sortiere Bilder"
+
+msgid "Sort in what direction?"
+msgstr "Sortieren in welche Richtung?"
+
+msgid "Sort options"
+msgstr "Sortierung"
+
+msgid "Sort or Exclude Images"
+msgstr "Sortiere oder schließe Bilder aus"
+
+msgid "Sort order changed"
+msgstr "Reihenfolge aktualisiert"
+
+msgid "Sort thumbnails"
+msgstr "Vorschaubilder sortieren"
+
+msgid "Source"
+msgstr "Quelle"
+
+msgid "Source not compatible with selected display type"
+msgstr "Software ist nicht kompatibel mit dem ausgewählten Anzeigetyp"
+
+msgid "Space Allowed"
+msgstr "Speicher verfügbar"
+
+msgid "Space Used"
+msgstr "Verbrauchter Uploadspeicher"
+
+msgid "Spacing"
+msgstr "Abstand"
+
+msgid "Stage aspect ratio"
+msgstr "Darstellung Bildseitenverhältnis"
+
+msgid "Start Update"
+msgstr "Update starten"
+
+msgid "Start confirmation"
+msgstr "Starte Bestätigung"
+
+msgid "Start upgrade now"
+msgstr "Aktualisierung  starten"
+
+msgid "Storage Space"
+msgstr "Speicherplatz"
+
+msgid "Stretch image"
+msgstr "Bild dehnen"
+
+msgid "Style"
+msgstr "Style"
+
+msgid "Styles"
+msgstr "Style Einstellungen (eigene CSS)"
+
+msgid "Subject"
+msgstr "Betreff"
+
+msgid "Success! Everything is now up-to-date."
+msgstr "Erfolgreich! Alles ist nun auf dem aktuellen Stand."
+
+msgid "Tag"
+msgstr "Stichwort"
+
+msgid "Tag(s) to delete:"
+msgstr "Folgede Stichwörter löschen:"
+
+msgid "Tag(s) to match:"
+msgstr "Stichwörter vergleichen :"
+
+msgid "Tag(s) to rename:"
+msgstr "Stichwörter umbennenen:"
+
+msgid "Tags"
+msgstr "Stichwörter"
+
+msgid "Tags (comma separated list)"
+msgstr "Stichwörter (Tags)"
+
+msgid "Tags / Categories"
+msgstr "Stichwörter /  Kategorien"
+
+msgid "Tags changed"
+msgstr "Stichwörter geändert"
+
+msgid "Tags number and slugs number isn't the same!"
+msgstr "Stichwort und Schlagwort ist nicht das Gleiche!"
+
+msgid "Template"
+msgstr "Template"
+
+msgid "Text"
+msgstr "Text"
+
+msgid "Text / buttons"
+msgstr "Text / Buttons"
+
+msgid "Text for Media RSS link:"
+msgstr "Text für den globalen Media RSS Link:"
+
+msgid "Text:"
+msgstr "Text:"
+
+msgid "Texts / Buttons Color"
+msgstr "Text- / Button Farbe"
+
+msgid "Thanks to all donators..."
+msgstr "Danke an alle Spender..."
+
+msgid "The accessing of URL files is disabled at your server (allow_url_fopen)"
+msgstr "Der Dateizugriff von URLs ist auf diesem Server deaktiviert (allow_url_fopen)"
+
+msgid "The album ID=%s does not exist."
+msgstr "Album-ID  %s existiert nicht"
+
+msgid "The album will not link to a gallery subpage. The gallery is shown on the same page."
+msgstr "Ein Album benötigt dann keinen Link zur Seite. Die Galerie wird direkt angezeigt."
+
+msgid "The default setting should be %s"
+msgstr "Grundeinstellung ist %s"
+
+msgid "The destination gallery does not exist"
+msgstr "Die ausgewählte Galerie existiert nicht"
+
+msgid "The display type that the tagcloud will point its results to"
+msgstr "Der Anzeigetyp der Schlagwortwolke als Ergebnis aus der Darstellung durch"
+
+msgid "The gallery ID=%s does not exist."
+msgstr "Die Galerie ID=%s existiert nicht."
+
+msgid "The gallery will open the ImageBrowser instead the effect."
+msgstr "Es wird der Bilder-Browser angezeigt (Kein JavaScript Effekt)"
+
+msgid "The path to JW Image Rotator is not defined, the slideshow will not work."
+msgstr "Der Pfad zum  JW Image Rotator ist nicht definiert. Die Slideshow funktioniert nicht."
+
+msgid "The script detect that you upgrade from a older version."
+msgstr "Es wurde eine ältere NextGEN-Datenbank erkannt."
+
+msgid "The server setting Safe-Mode is on !"
+msgstr "Auf dem Server ist Safe-Mode aktiviert (PHP.INI)"
+
+msgid "The transition to use on touch devices if the default transition is too intense"
+msgstr "Diesen Übergang für Touch Screens nutzen wenn der Standard Übergang zu intensiv ist"
+
+msgid "The upgrade process may take a while, so please be patient."
+msgstr "Der Upgrade-Prozess kann etwas dauern, bitte sei geduldig..."
+
+msgid "The uploaded file exceeds the MAX_FILE_SIZE directive that was specified in the HTML form"
+msgstr "Die Datei ist zu gross"
+
+msgid "The uploaded file exceeds the upload_max_filesize directive in php.ini"
+msgstr "Die Datei überschreitet die erlaubte Grösse (upload_max_filesize) in der php.ini"
+
+msgid "The uploaded file was only partially uploaded"
+msgstr "Die Datei wurde nur teilweise hochgeladen"
+
+msgid "There are updates available. You can <a href=\"%s\">Update Now</a>."
+msgstr "Es sind Updates verfügbar. Du kannst <a href=\"%s\">jetzt aktualisieren</a>."
+
+msgid "There was a configuration error. Please contact the server administrator."
+msgstr "Es besteht ein Konfigurationsfehler."
+
+msgid "These are maximum values"
+msgstr "Diese Angaben sind maximale Angaben"
+
+msgid "These values are maximum values "
+msgstr "Diese Angaben sind maximale Angaben."
+
+msgid "Thickbox"
+msgstr "Thickbox"
+
+msgid "This does not affect existing thumbnails; overriding the thumbnail settings will create an additional set of thumbnails. To change the size of existing thumbnails please visit 'Manage Galleries' and choose 'Create new thumbnails' for all images in the gallery."
+msgstr "Dies betrifft nicht vorhandene Vorschaubilder.  Das Überschreiben der Vorschaubilder-Einstellungen erzeugt einen zusätzlichen Satz von Vorschaubildern. Um die Größen der bestehenden Vorschaubilder zu ändern, besuche bitte den Navigationspunkt \"Galerien verwalten\" und wähle \"Neue Vorschaubilder erstellen\" für alle Bilder in der Galerie."
+
+msgid "This file exceeds the maximum upload size for this site."
+msgstr "Diese Datei übersteigt die zugelassene Uploadmenge."
+
+msgid "This file is empty. Please try another."
+msgstr "Diese Datei ist leer."
+
+msgid "This file is not an image. Please try another."
+msgstr "Diese Datei ist kein Bild. Bitte versuche es mit einer anderen Datei."
+
+msgid "This file type is not allowed. Please try another."
+msgstr "Dieser Dateityp ist nicht erlaubt."
+
+msgid "This function will not work, cause you need the FreeType library"
+msgstr "Diese Funktion benötigt die FreeType-Bibliothek"
+
+msgid "This is larger than the maximum size. Please try another."
+msgstr "Die Datei ist zu groß. "
+
+msgid "This is the default path for all blogs. With the placeholder %BLOG_ID% you can organize the folder structure better."
+msgstr "Dieses ist der Default-Pfad für alle Blogs. Mit dem Platzhalter %BLOG_ID% wird die Ordnerstruktur gesteuert. Der Pfad muss mit / enden."
+
+msgid "This is the default path for all galleries"
+msgstr "Dies ist der Standard-Pfad für alle Galerien"
+
+msgid "This is the maximum limit of images that NextGEN will restrict itself to querying"
+msgstr "Das ist die maximale Anzahl von Bildern auf die sich die Abfrage der NextGEN Gallery beschränkt"
+
+msgid "This option will append related images to every post"
+msgstr "Diese Option hängt verwandte Bilder an jeden Beitrag"
+
+msgid "This plugin is primarily developed, maintained, supported and documented by <a href=\"%s\" target=\"_blank\">Photocrati Media</a> with a lot of love & effort. Any kind of contribution would be highly appreciated. Thanks!"
+msgstr "Dieses Plugin wird mit viel Mühe & Leidenschaft entwickelt, dokumentiert und supported von <a href=\"%s\" target=\"_blank\">Photocrati Media</a>. Jede Form der Ünterstützung ist willkommen. Vielen Dank."
+
+msgid "This widget requires JavaScript."
+msgstr "Dieses Widget braucht JavaScript."
+
+msgid "Thumbnail"
+msgstr "Vorschaubild"
+
+msgid "Thumbnail Options"
+msgstr "Optionen der Vorschaubilder"
+
+msgid "Thumbnail crop"
+msgstr "Vorschaubild ausschneiden"
+
+msgid "Thumbnail dimensions"
+msgstr "Vorschaubilder Einstellungen"
+
+msgid "Thumbnail link text"
+msgstr "Vorschaubild Link-Text"
+
+msgid "Thumbnail quality"
+msgstr "Vorschaubild Qualität"
+
+msgid "Thumbnail settings"
+msgstr "Einstellungen Vorschaubilder"
+
+msgid "Thumbnail updated"
+msgstr "Vorschaubild geändert"
+
+msgid "Thumbnail watermark"
+msgstr "Vorschaubild Wasserzeichen"
+
+msgid "Thumbnails"
+msgstr "Vorschaubilder"
+
+msgid "Time Created"
+msgstr "erstellt (Zeit)"
+
+msgid "Tip : Copy your stylesheet (nggallery.css) to your theme folder, so it will be not lost during a upgrade"
+msgstr "Kleiner Tipp: Kopiere das Stylesheet (nggallery.css) in Dein Theme-Verzeichnis, dadurch wird es beim nächsten Update nicht überschrieben."
+
+msgid "Tip No. 2: Use the color picker below to help you find the right color scheme for your gallery!"
+msgstr "2.Tipp : Benutze die Farbauswahl, um den zugehörigen HTML-Farbcode zu erhalten"
+
+msgid "Title"
+msgstr "Titel"
+
+msgid "Title :"
+msgstr "Titel :"
+
+msgid "Title:"
+msgstr "Titel:"
+
+msgid "To activate the NextGEN Gallery Pro Lightbox please go to Gallery > Other Options > Lightbox Effects."
+msgstr "Um die NextGEN Gallery Pro Lightbox zu aktivieren, geh bitte im Dashbord zu Galerie > Andere Optionen > Lightbox Effekte"
+
+msgid "Tooltip text for Media RSS link:"
+msgstr "Tooltipp-Text für den globalen Media RSS Link."
+
+msgid "Top"
+msgstr "Oben"
+
+msgid "Top (Overlay)"
+msgstr "Im Overlay oben"
+
+msgid "Touch transition effect"
+msgstr "Übergangseffekt bei Maus Berührung"
+
+msgid "Transition / Fade effect"
+msgstr "Fade Effekt"
+
+msgid "Transition / fade effect"
+msgstr "Fade Effekt"
+
+msgid "Transition effect"
+msgstr "Effekt Bildübergang"
+
+msgid "Transition speed"
+msgstr "Übergangsgeschwindigkeit"
+
+msgid "Translation"
+msgstr "Übersetzung"
+
+msgid "Translation file couldn't be updated"
+msgstr "Übersetzung konnte nicht aktualisiert werden"
+
+msgid "Translation file successful updated. Please reload page."
+msgstr "Übersetzungsdatei aktualisiert. Bitte Seite neu laden."
+
+msgid "Try XHTML validation"
+msgstr "Integriere XHTML-Validierung (mittels CDATA)"
+
+msgid "Try XHTML validation (with CDATA)"
+msgstr "Integriere XHTML-Validierung (mittels CDATA)"
+
+msgid "Try to apply to all images"
+msgstr "Versuche das für alle Bilder anzuwenden"
+
+msgid "Try to apply to all images that link to image files"
+msgstr "Das soll für alle Bilder gelten die mit den Bilddateien verlinkt sind"
+
+msgid "URL to file"
+msgstr "URL zur Datei"
+
+msgid "Unable to create directory "
+msgstr "Kann Verzeichnis nicht erstellen "
+
+msgid "Unable to create directory %s."
+msgstr "Außerstande den Pfad %s zu erstellen "
+
+msgid "Unable to create directory %s. Is its parent directory writable by the server?"
+msgstr "Kann das Verzeichnis %s nicht erstellen. Ist das Hauptverzeichnis vielleicht schreibgeschützt ?"
+
+msgid "Unable to write to directory %s. Is this directory writable by the server?"
+msgstr "Kann das Verzeichnis %s nicht erstellen. Ist das Hauptverzeichnis vielleicht schreibgeschützt ?"
+
+msgid "Unexpected Error"
+msgstr "Unerwarteter Fehler"
+
+msgid "Unknown upload error"
+msgstr "Unbekannter Uploadfehler"
+
+msgid "Unsorted"
+msgstr "Unsortiert"
+
+msgid "Untitled"
+msgstr "Kein Titel"
+
+msgid "Update"
+msgstr "Aktualisiere"
+
+msgid "Update File"
+msgstr "Datei aktualisieren"
+
+msgid "Update Sort Order"
+msgstr "Sortierung speichern"
+
+msgid "Update Successfully"
+msgstr "Update erfolgreich"
+
+msgid "Update size is {0} and a total of <b>{1}</b> will be downloaded."
+msgstr "Update Größe ist {0} und in der Summe von <b>{1}</b> wird heruntergeladen."
+
+msgid "Update successful"
+msgstr "Aktualisierung erfolgreich"
+
+msgid "Update successfully"
+msgstr "Aktualisierung erfolgreich"
+
+msgid "Update was canceled."
+msgstr "Das Update wurde abgebrochen."
+
+msgid "Upgrade NextGEN Gallery"
+msgstr "NextGEN-Gallery aktualisieren"
+
+msgid "Upgrade finished..."
+msgstr "Upgrade beendet..."
+
+msgid "Upload Images"
+msgstr "Bilder hochladen"
+
+msgid "Upload failed."
+msgstr "Upload fehlgeschlagen!"
+
+msgid "Upload stopped."
+msgstr "Upload angehalten."
+
+msgid "Uploaded file was no or a faulty zip file ! The server recognized : "
+msgstr "Die hochgeladene Datei war keine korrekte Zip-Datei. Servermeldung :"
+
+msgid "Use TinyMCE Button / Upload tab"
+msgstr "TinyMCE Button / Upload Tab"
+
+msgid "Use a legacy template when rendering (not recommended)."
+msgstr "Verwenden Sie eine ältere Vorlage beim Rendern (nicht empfohlen)."
+
+msgid "Use as featured image"
+msgstr "Benutze als empfohlenes Bild"
+
+msgid "Use image as watermark"
+msgstr "Benutze das Bild als Wasserzeichen"
+
+msgid "Use imagebrowser effect"
+msgstr "Es wird der Bilder-Browser angezeigt (Kein JavaScript Effekt)"
+
+msgid "Use slow zooming effect"
+msgstr "nutze Zoom-Effekt"
+
+msgid "Use text as watermark"
+msgstr "Benutze Text als Wasserzeichen"
+
+msgid "Use the watermark image in the Flash object. Note: this does not watermark the image itself, and cannot be applied with text watermarks"
+msgstr "Nutze das Wasserzeichen im Flash Objekt. Achtung: Diese Einstellung markiert das Bild selbst nicht mit einem Wasserzeichen und kann auch nicht mit einem Text-Wasserzeichen ergänzt werden. "
+
+msgid "Use watermark logo"
+msgstr "Wasserzeichen anzeigen"
+
+msgid "Used to route JS actions to the URL"
+msgstr "Wird gebraucht um Javascript Aktionen zu aktivieren "
+
+msgid "Uses CDATA. Important: Could cause problems with some older browsers"
+msgstr "Nutzung von CDATA, Wichtig : Es könnten Probleme bei älteren Browsern entstehen."
+
+msgid "Using Text"
+msgstr "Einen Text nutzen"
+
+msgid "Using an Image"
+msgstr "Ein Bild nutzen"
+
+msgid "Value"
+msgstr "Wert"
+
+msgid "Version"
+msgstr "Version"
+
+msgid "View"
+msgstr "Ansehen"
+
+msgid "View all"
+msgstr "Alle ansehen"
+
+msgid "Visit the plugin homepage"
+msgstr "Besuche die Pugin-Webseite"
+
+msgid "Watermark"
+msgstr "Wasserzeichen"
+
+msgid "Watermarks"
+msgstr "Wasserzeichen"
+
+msgid "Welcome to NextGEN Gallery !"
+msgstr "Willkomen bei NextGEN Gallery"
+
+msgid "Welcome to Photocrati"
+msgstr "Willkommen bei Photocrati"
+
+msgid "What effect would you like to use?"
+msgstr "Welchen Effekt wollen Sie gerne verwenden?"
+
+msgid "What must the lightbox be applied to?"
+msgstr "Wie soll Lightbox verwendet werden?"
+
+msgid "What should images be resized to?"
+msgstr "Was soll an den Bildern geändert werden?"
+
+msgid "What stylesheet would you like to use?"
+msgstr "Welche eigene CSS Style Anweisung soll verwendet werden? "
+
+msgid "What would you like to display?"
+msgstr "Was möchtest Du gerne zeigen?"
+
+msgid "What's the default sorting method?"
+msgstr "Was ist die Standard Einstellung zum sortieren?"
+
+msgid "When active each image in the gallery will link to an imagebrowser display and lightbox effects will not be applied."
+msgstr "Wenn aktiviert, verlinkt jedes Bild in der Galerie zu einer Bildanzeige im Browser. Lightboxeffekte sind dann ausgeschlossen."
+
+msgid "When disabled the navigation carousel will be docked and hidden offscreen at startup"
+msgstr "Wenn deaktiviert, ist die Karussell Anzeige nicht sichtbar und muss eingeblendet werden."
+
+msgid "When enabled image display will be paused if the user presses a thumbnail or any navigational link"
+msgstr "Bei Aktivierung wird kein Bild gezeigt, wenn gerade ein Vorschau- oder ein anderer Navigierungslink aktiviert ist"
+
+msgid "When enabled images can be panned with the mouse"
+msgstr "Bei Aktivierung können Bilder mit der Maus bewegt werden"
+
+msgid "When enabled, adds a MediaRSS link to your header. Third-party web services can use this to publish your galleries"
+msgstr "In aktiviertem Zustand wird ein MEDIA RSS Feed zum Header hinzugefügt. Dritte Web Service Anbieter können ihn nutzen um Ihre Galerien zu veröffentlichen"
+
+msgid "When enabled, image files will be removed after a Gallery has been deleted"
+msgstr "Im aktivierten Zustand werden Bilddateien entfernt, wenn eine Galerie gelöscht wird"
+
+msgid "When enabled, related images will be appended to each post by matching the posts tags/categories to image tags"
+msgstr "Im aktivierten Zustand werden ähnliche Bilder zu jedem Beitrag hinzugefügt, indem die Beitrags Tags / Kategorien, an die Bild Tags angehängt werden"
+
+msgid "When generating thumbnails, what image dimensions do you desire?"
+msgstr "Wenn Sie Vorschaubilder erzeugen, welche Bildgröße möchten Sie gerne?"
+
+msgid "When generating thumbnails, what image quality do you desire?"
+msgstr "Wenn Sie Vorschaubilder erzeugen, welche Bildqualität möchten Sie gerne?"
+
+msgid "When on the captions toolbar will be opened at startup"
+msgstr "Wenn aktiviert, werden die Titel der Bilder beim Start angezeigt"
+
+msgid "When on the commenting sidebar will be opened at startup"
+msgstr "Wenn aktiviert, wird die Sidebar für Kommentare beim Start geöffnet"
+
+msgid "When safe_mode is on, PHP checks to see if the owner (%s) of the current script matches the owner (%s) of the file to be operated on by a file function or its directory"
+msgstr "Wenn der Safe-Mode eingeschaltet ist, überprüft PHP, ob der Besitzer (%s) des Skript mit dem Besitzer (%s) der Datei/Verzeichnis übereinstimmt."
+
+msgid "When you activate this option, some javascript is added to your site footer. Make sure that wp_footer is called in your theme."
+msgstr "Dieser Effekt fügt ein neues Javascript zu Deinem Theme hinzu. Beachte, dass wp_footer() in Deinen Vorlagen aufgerufen wird."
+
+msgid "When you activate this option, you need to update your permalink structure one time."
+msgstr "Wenn Du diese Option aktivierst, muss Du einmal die Permalink Struktur aktualisieren."
+
+msgid "Where galleries and their images are stored"
+msgstr "Wo Galerien und deren Bilder gespeichert sind"
+
+msgid "Where would you like galleries stored?"
+msgstr "Wo möchtest Du gerne Galerien gespeichert haben?"
+
+msgid "Widget that displays Media RSS links for NextGEN Gallery."
+msgstr "Hiermit können NextGEN-Bilder als Media RSS eingebunden werden"
+
+msgid "Width"
+msgstr "Breite"
+
+msgid "Width x Height :"
+msgstr "Breite x Höhe :"
+
+msgid "Width x height (in pixel)"
+msgstr "Breite x Höhe (in Pixel)"
+
+msgid "Width x height (in pixel). NextGEN Gallery will keep ratio size"
+msgstr "Breite x Höhe (in Pixel). Das Seitenverhältnis wird berücksichtigt."
+
+msgid "Width:"
+msgstr "Breite:"
+
+msgid "With the placeholder"
+msgstr "Mit Platzhalter"
+
+msgid "XMP Data"
+msgstr "XMP-Daten"
+
+msgid "Yes"
+msgstr "Ja"
+
+msgid ""
+"You are about to start the bulk edit for %s galleries \n"
+" \n"
+" 'Cancel' to stop, 'OK' to proceed."
+msgstr ""
+"Du startest die Bearbeitung von %s Galerien \n"
+" \n"
+" 'Abbrechen' um zu stoppen, 'OK' um die Bearbeitung durchzuführen."
+
+msgid ""
+"You are about to start the bulk edit for %s images \n"
+" \n"
+" 'Cancel' to stop, 'OK' to proceed."
+msgstr ""
+"Du startest die Bearbeitung von %s Bildern \n"
+" \n"
+" 'Abbrechen' um zu stoppen, 'OK' um die Bearbeitung durchzuführen."
+
+msgid "You are using"
+msgstr "Du verwendest"
+
+msgid "You are using the following products:"
+msgstr "Du nutzt die folgenden Produkte:"
+
+msgid "You browser doesn't have Flash, Silverlight, HTML5, or HTML4 support."
+msgstr "Dein Browser unterstützt kein Flash, Silverlight, HTML5, oder HTML4."
+
+msgid "You can change the logo at the watermark settings"
+msgstr "Du kannst den Pfad in Einstellungen für das Wasserzeichen angeben"
+
+msgid "You can specify multiple tags to delete by separating them with commas"
+msgstr "Du kannst mehrere Stichwörter zum Löschen markieren, indem Du sie mit Kommas trennst"
+
+msgid "You can specify multiple tags to rename by separating them with commas."
+msgstr "Mehrere Stichwörter zum Umbenennen durch Komma trennen"
+
+msgid "You can upload more fonts in the folder <strong>nggallery/fonts</strong>"
+msgstr "Du kannst mehr Schriftarten in das Verzeichniss <strong>nggallery/fonts</strong> hochladen."
+
+msgid "You could edit this file if it were writable"
+msgstr "Wenn diese Datei beschreibbar wäre, könntest Du sie bearbeiten."
+
+msgid "You do not have sufficient permissions to edit templates for this blog."
+msgstr "Du hast nicht die benötigten Rechte, um Vorlagen in diesem Blog zu bearbeiten."
+
+msgid "You do not have the correct permission"
+msgstr "Du hast keine Zugriffsrechte"
+
+msgid "You have attempted to queue too many files."
+msgstr "Du hast zu viele Bilder versucht zu laden."
+
+msgid "You may only upload 1 file."
+msgstr "Du kannst nur ein Bild uploaden."
+
+msgid "You must be <a href=\"%s\" id=\"comment-logout\">logged in</a> to post a comment."
+msgstr "Du musst <a href=\"%s\" id=\"comment-logout\">eingeloggt sein</a> um einen Kommentar schreiben zu können."
+
+msgid "Your comment is awaiting moderation."
+msgstr "Dein Kommentar wartet auf Freischaltung durch den Moderator."
+
+msgid "Your database tables for NextGEN Gallery is out-of-date, and must be upgraded before you can continue."
+msgstr "Deine Datenbanktabellen für NextGEN-Gallery sind nicht auf dem aktuellen Stand, sie müssen jetzt aktualisiert werden."
+
+msgid "Your theme contain a NextGEN Gallery stylesheet (nggallery.css), this file will be used"
+msgstr "Dein Theme-Paket enthält ein NextGEN-Gallery-Stylesheet (nggallery.css), dieses Sheet wird automatisch eingebunden"
+
+msgid "Your updates cannot be installed because your membership has expired. You can update in minutes and get immediate access to updates and support for an additional year."
+msgstr "Ihre Updates können nicht installiert werden, weil Ihre Mitgliedschaft abgelaufen ist. Sie können die Mitgliedschaft sofort erneuern und haben dann wieder Support für ein zusätzliches Jahr."
+
+msgid "Zip-File successfully unpacked"
+msgstr "Zip-Datei erfolgreich entpackt"
+
+msgid "[Gallery not found]"
+msgstr "[Galerie nicht gefunden]"
+
+msgid "[Maximize]"
+msgstr "[Vergrößern]"
+
+msgid "[Minimize]"
+msgstr "[Verkleinern]"
+
+msgid "[Show PicLens]"
+msgstr "Bildershow zeigen"
+
+msgid "[Show all]"
+msgstr "[Alle zeigen]"
+
+msgid "[Show slideshow]"
+msgstr "[Zeige eine Slideshow]"
+
+msgid "[Show thumbnails]"
+msgstr "[Zeige Vorschaubilder]"
+
+msgid "[View with PicLens]"
+msgstr "[Mit PicLens anzeigen]"
+
+msgid "and all donators..."
+msgstr "und allen anderen Spendern..."
+
+msgid "and the thumbnails directory"
+msgstr "und das Verzeichnis der Vorschaubilder"
+
+msgid "bgfade"
+msgstr "BGFade"
+
+msgid "blindX"
+msgstr "blindX"
+
+msgid "blocks"
+msgstr "Blöcke"
+
+msgid "bubbles"
+msgstr "Blasen"
+
+msgid "circles"
+msgstr "Kreise"
+
+msgid "contains no pictures"
+msgstr "enthält keine Bilder"
+
+msgid "cover"
+msgstr "Blenden"
+
+msgid "created"
+msgstr "erstellt"
+
+msgid "deleted successfully"
+msgstr "erfolgreich gelöscht"
+
+msgid "didn't exist. Please create first the main gallery folder "
+msgstr "nicht gefunden. Bitte erstelle zuerst das Hauptverzeichnis."
+
+msgid "doesn&#96;t exist!"
+msgstr "gibt es nicht !"
+
+msgid "fade"
+msgstr "Fade"
+
+msgid "false"
+msgstr "Nein"
+
+msgid "fit"
+msgstr "Passend"
+
+msgid "flash"
+msgstr "Flash"
+
+msgid "fluids"
+msgstr "Fluids"
+
+msgid "is no valid image file!"
+msgstr "ist keine zulässige Bilddatei !"
+
+msgid "is not writeable !"
+msgstr "ist schreibgeschützt !"
+
+msgid "lines"
+msgstr "Linien"
+
+msgid "link text"
+msgstr "Link-Text"
+
+msgid "moved to the trash."
+msgstr "in den Papierkorb geschoben."
+
+msgid "none"
+msgstr "keiner"
+
+msgid "of"
+msgstr "von"
+
+msgid "random"
+msgstr "Zufall"
+
+msgid "recent added "
+msgstr "zuletzt hinzugefügt"
+
+msgid "scrollDown"
+msgstr "ScrollDown"
+
+msgid "scrollUp"
+msgstr "ScrollUp"
+
+msgid "sec."
+msgstr "Sek."
+
+msgid "shuffle"
+msgstr "Shuffle"
+
+msgid "slowfade"
+msgstr "Slowfade"
+
+msgid "successfully created!"
+msgstr "erfolgreich erstellt!"
+
+msgid "toss"
+msgstr "Schüttel"
+
+msgid "true"
+msgstr "Ja"
+
+msgid "version"
+msgstr "Version"
+
+msgid "wipe"
+msgstr "wischen"
+
+msgid "with permission 777 manually !"
+msgstr "mit den Berechtigungen 777 manuell !"
+
+msgid "you can activate a navigation through the images (depend on the effect). Change the code line only , when you use a different thumbnail effect or you know what you do."
+msgstr "Du kannst eine Navigation durch die Bilder aktivieren (hängt vom Effekt ab). Ändere nur die Codezeile, falls Du einen anderen Effekt für die Vorschaubilder verwendest oder einfach weißt, was Du tust."

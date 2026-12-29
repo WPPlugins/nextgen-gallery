@@ -33,7 +33,6 @@ class nggMeta {
 	 *
 	 * @param object|int $image_or_id An image object or an image ID.
 	 * @param bool       $onlyEXIF Parse only EXIF if needed.
-	 * @return bool True if metadata was successfully parsed, false otherwise.
 	 */
 	public function __construct( $image_or_id, $onlyEXIF = false ) {
 		if (is_int( $image_or_id )) {
@@ -45,8 +44,8 @@ class nggMeta {
 
 		$imagePath = \Imagely\NGG\DataStorage\Manager::get_instance()->get_image_abspath( $this->image );
 
-		if ( !file_exists( $imagePath ) ) {
-			return false;
+		if ( ! $imagePath || ! file_exists( $imagePath ) ) {
+			return;
 		}
 
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
@@ -57,11 +56,14 @@ class nggMeta {
 			if (is_callable( 'exif_read_data' ) && \Imagely\NGG\DataStorage\EXIFWriter::is_jpeg_file( $imagePath )) {
 				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 				$this->exif_data = @exif_read_data( $imagePath, null, true );
+			} elseif ( is_callable( 'exif_read_data' ) && ! empty( $this->size['mime'] ) && 'image/webp' === $this->size['mime'] ) {
+				// PHP's exif extension cannot parse the RIFF/WebP container, so read the EXIF chunk ourselves.
+				$this->exif_data = \Imagely\NGG\DataStorage\MetaData::read_webp_exif( $imagePath );
 			}
 
 			// stop here if we didn't need other meta data
 			if ($onlyEXIF) {
-				return true;
+				return;
 			}
 
 			// get the iptc data - should be in APP13
@@ -74,11 +76,7 @@ class nggMeta {
 			if ( is_callable( 'xml_parser_create' )) {
 				$this->xmp_data = $this->extract_XMP( $imagePath );
 			}
-
-			return true;
 		}
-
-		return false;
 	}
 
 	/**
@@ -99,7 +97,7 @@ class nggMeta {
 
 		// return one element if requested
 		if ($object) {
-			return $meta[$object];
+			return $this->maybe_escape( $meta[$object] );
 		}
 
 		// removed saved parameter we don't need that to show
@@ -113,11 +111,7 @@ class nggMeta {
 		}
 
 		// on request sanitize the output
-		if ( $this->sanitize == true ) {
-			array_walk( $meta, 'esc_html' );
-		}
-
-		return $meta;
+		return $this->maybe_escape( $meta );
 	}
 
 	/**
@@ -143,10 +137,13 @@ class nggMeta {
 			if (count( $exif )) {
 
 				if (!empty( $exif['FNumber'] )) {
-					$meta['aperture'] = 'F ' . round( $this->exif_frac2dec( $exif['FNumber'] ), 2 );
+					$aperture = $this->exif_frac2dec( $exif['FNumber'] );
+					if ( is_numeric( $aperture ) ) {
+						$meta['aperture'] = 'F ' . round( $aperture, 2 );
+					}
 				}
 				if (!empty( $exif['Model'] )) {
-					$meta['camera'] = trim( $exif['Model'] );
+					$meta['camera'] = trim( $this->exif_scalar( $exif['Model'] ) );
 				}
 				if (!empty( $exif['DateTimeDigitized'] )) {
 					$meta['created_timestamp'] = $this->exif_date2ts( $exif['DateTimeDigitized'] );
@@ -163,7 +160,7 @@ class nggMeta {
 				}
 				if (!empty( $exif['ExposureTime'] )) {
 					$meta['shutter_speed']  = $this->exif_frac2dec( $exif['ExposureTime'] );
-					$meta['shutter_speed']  =( $meta['shutter_speed'] > 0.0 and $meta['shutter_speed'] < 1.0 ) ? ( '1/' . round( 1 / $meta['shutter_speed'], -1 ) ) : ( $meta['shutter_speed'] );
+					$meta['shutter_speed']  =( is_numeric( $meta['shutter_speed'] ) && $meta['shutter_speed'] > 0.0 and $meta['shutter_speed'] < 1.0 ) ? ( '1/' . round( 1 / $meta['shutter_speed'], -1 ) ) : ( $meta['shutter_speed'] );
 					$meta['shutter_speed'] .=  __( ' sec', 'nggallery' );
 				}
 
@@ -172,7 +169,7 @@ class nggMeta {
 				if (isset( $exif['Flash'] ) && is_array( $exif['Flash'] )) {
 					$meta['flash'] = __( 'Fired', 'nggallery' );
 				} elseif (!empty( $exif['Flash'] )) {
-					$meta['flash'] =  ( $exif['Flash'] & 1 ) ? __( 'Fired', 'nggallery' ) : __( 'Not fired', ' nggallery' );
+					$meta['flash'] =  ( $exif['Flash'] & 1 ) ? __( 'Fired', 'nggallery' ) : __( 'Not fired', 'nggallery' );
 				}
 			}
 
@@ -221,15 +218,11 @@ class nggMeta {
 		// return one element if requested
 		if ( $object == true ) {
 			$value = isset( $this->exif_array[$object] ) ? $this->exif_array[$object] : false;
-			return $value;
+			return $this->maybe_escape( $value );
 		}
 
 		// on request sanitize the output
-		if ( $this->sanitize == true ) {
-			array_walk( $this->exif_array, 'esc_html' );
-		}
-
-		return $this->exif_array;
+		return $this->maybe_escape( $this->exif_array );
 	}
 
 	/**
@@ -239,12 +232,29 @@ class nggMeta {
 	 * @return float|string Decimal value or original string if invalid.
 	 */
 	public function exif_frac2dec( $str ) {
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-		@list( $n, $d ) = explode( '/', $str );
-		if ( !empty( $d ) ) {
-			return $n / $d;
+		$str   = $this->exif_scalar( $str );
+		$parts = explode( '/', $str, 2 );
+		if ( 2 === count( $parts ) && is_numeric( $parts[0] ) && is_numeric( $parts[1] ) && 0 != $parts[1] ) {
+			return $parts[0] / $parts[1];
 		}
 		return $str;
+	}
+
+	/**
+	 * Reduce an EXIF tag value to a string.
+	 *
+	 * exif_read_data() returns some tags as arrays on some cameras (older iOS stores Flash that
+	 * way, and rational tags such as FNumber can come back as a list). The string functions the
+	 * tag parsers call throw a TypeError on an array on PHP 8, so take the first scalar entry.
+	 *
+	 * @param mixed $value Raw EXIF tag value.
+	 * @return string
+	 */
+	protected function exif_scalar( $value ) {
+		while ( is_array( $value ) ) {
+			$value = reset( $value );
+		}
+		return is_scalar( $value ) ? (string) $value : '';
 	}
 
 	/**
@@ -254,6 +264,7 @@ class nggMeta {
 	 * @return int|false Unix timestamp or false if conversion fails.
 	 */
 	public function exif_date2ts( $str ) {
+		$str = $this->exif_scalar( $str );
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		$retval = is_numeric( $str ) ? $str : @strtotime( $str );
 		if (!$retval && $str) {
@@ -316,15 +327,11 @@ class nggMeta {
 
 		// return one element if requested
 		if ($object) {
-			return ( isset( $this->iptc_array[$object] ) ) ? $this->iptc_array[$object] : null;
+			return $this->maybe_escape( isset( $this->iptc_array[$object] ) ? $this->iptc_array[$object] : null );
 		}
 
 		// on request sanitize the output
-		if ( $this->sanitize == true ) {
-			array_walk( $this->iptc_array, 'esc_html' );
-		}
-
-		return $this->iptc_array;
+		return $this->maybe_escape( $this->iptc_array );
 	}
 
 	/**
@@ -378,7 +385,9 @@ class nggMeta {
 			xml_parser_set_option( $parser, XML_OPTION_CASE_FOLDING, 0 ); // Dont mess with my cAsE sEtTings
 			xml_parser_set_option( $parser, XML_OPTION_SKIP_WHITE, 1 ); // Dont bother with empty info
 			xml_parse_into_struct( $parser, $this->xmp_data, $values );
-			xml_parser_free( $parser );
+			if ( PHP_VERSION_ID < 80000 ) { // xml_parser_free() is a no-op since PHP 8.0 and deprecated in 8.5.
+				xml_parser_free( $parser );
+			}
 
 			$xmlarray        = array();  // The XML array
 			$this->xmp_array = array();  // The returned array
@@ -473,15 +482,11 @@ class nggMeta {
 
 		// return one element if requested
 		if ($object != false ) {
-			return isset( $this->xmp_array[$object] ) ? $this->xmp_array[$object] : false;
+			return $this->maybe_escape( isset( $this->xmp_array[$object] ) ? $this->xmp_array[$object] : false );
 		}
 
 		// on request sanitize the output
-		if ( $this->sanitize == true ) {
-			array_walk( $this->xmp_array, 'esc_html' );
-		}
-
-		return $this->xmp_array;
+		return $this->maybe_escape( $this->xmp_array );
 	}
 
 	/**
@@ -592,7 +597,7 @@ class nggMeta {
 		$date = $this->exif_date2ts( $this->get_META( 'created_timestamp' ) );
 		if (!$date) {
 			$image_path = \Imagely\NGG\DataStorage\Manager::get_instance()->get_backup_abspath( $this->image );
-			if (file_exists( $image_path )) {
+			if ( $image_path && file_exists( $image_path ) ) {
 				$date = filectime( $image_path );
 			}
 		}
@@ -647,8 +652,8 @@ class nggMeta {
 		}
 
 		// let's add now the size of the image
-		$meta['width']  = $this->size[0];
-		$meta['height'] = $this->size[1];
+		$meta['width']  = $this->size[0] ?? null;
+		$meta['height'] = $this->size[1] ?? null;
 
 		return $meta;
 	}
@@ -663,6 +668,29 @@ class nggMeta {
 	}
 
 	/**
+	 * HTML-escapes string meta values when sanitize() was requested.
+	 *
+	 * SECURITY (#1109): see Imagely\NGG\DataStorage\MetaData::maybe_escape(). The
+	 * old array_walk( $arr, 'esc_html' ) discarded esc_html()'s return value, so
+	 * sanitize() never escaped anything. Returns an escaped copy; the cached
+	 * arrays stay raw.
+	 *
+	 * @param mixed $value Meta value or array of values.
+	 * @return mixed
+	 */
+	protected function maybe_escape( $value ) {
+		if ( ! $this->sanitize ) {
+			return $value;
+		}
+
+		if ( is_array( $value ) ) {
+			return array_map( array( $this, 'maybe_escape' ), $value );
+		}
+
+		return is_string( $value ) ? esc_html( $value ) : $value;
+	}
+
+	/**
 	 * Converts a string to UTF-8 via mb_convert_encoding(), avoiding double encoding.
 	 *
 	 * Regex adapted from http://www.w3.org/International/questions/qa-forms-utf-8.en.php
@@ -673,6 +701,11 @@ class nggMeta {
 	 * @return string UTF-8 encoded string.
 	 */
 	public function utf8_encode( $str ) {
+		if ( ! is_string( $str ) ) {
+			// WINXP tags and IPTC entries are strings in practice, but a malformed file can
+			// carry an array; preg_match() throws a TypeError on one on PHP 8.
+			$str = $this->exif_scalar( $str );
+		}
 		$is_utf8 = preg_match(
 			'%^(?:
               [\x09\x0A\x0D\x20-\x7E]            # ASCII

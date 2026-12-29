@@ -1,13 +1,16 @@
 <?php
 namespace Imagely\NGG\Util;
 
+use Imagely\NGG\DataMappers\Gallery as GalleryMapper;
 use Imagely\NGG\DataStorage\Manager as StorageManager;
+use Imagely\NGG\Display\DisplayManager;
 use Imagely\NGG\Display\Shortcodes as ShortcodesManager;
 use Imagely\NGG\DisplayedGallery\Renderer as DisplayedGalleryRenderer;
 
 use Imagely\NGG\Display\Shortcodes;
 use Imagely\NGG\DisplayedGallery\Renderer;
 use Imagely\NGG\IGW\ATPManager;
+use Imagely\NGG\REST\DataMappers\AddonsREST;
 use Imagely\NGG\Settings\Settings;
 use Imagely\NGG\Util\URL;
 
@@ -113,7 +116,8 @@ class ThirdPartyCompatibility {
 		\add_filter( 'get_the_excerpt', [ $this, 'enable_galleries_in_excerpts' ], PHP_INT_MAX - 1 );
 		\add_action( 'debug_bar_enqueue_scripts', [ $this, 'no_debug_bar' ] );
 		\add_filter( 'ngg_atp_show_display_type', [ $this, 'atp_check_pro_albums' ], 10, 2 );
-		\add_filter( 'wpseo_sitemap_urlimages', [ $this, 'add_wpseo_xml_sitemap_images' ], 10, 2 );
+		// After the legacy nggSitemaps collector (priority 10), so the dedup sees the images it listed.
+		\add_filter( 'wpseo_sitemap_urlimages', [ $this, 'add_wpseo_xml_sitemap_images' ], 11, 2 );
 		\add_filter( 'ngg_pre_delete_unused_term_id', [ $this, 'dont_auto_purge_wpml_terms' ] );
 		\add_filter( 'rank_math/sitemap/urlimages', [ $this, 'add_rankmath_seo_images' ], 10, 2 );
 
@@ -157,6 +161,22 @@ class ThirdPartyCompatibility {
 	 * @return array
 	 */
 	public function add_rankmath_seo_images( $images, $post_ID ) {
+		// Sitemaps are public: private galleries stay out whoever builds them.
+		return \Imagely\NGG\PrivateGalleries\Visibility::strictly(
+			function () use ( $images, $post_ID ) {
+				return $this->collect_rankmath_seo_images( $images, $post_ID );
+			}
+		);
+	}
+
+	/**
+	 * Collects the NextGEN images of a post for RankMath.
+	 *
+	 * @param array $images
+	 * @param int   $post_ID
+	 * @return array
+	 */
+	private function collect_rankmath_seo_images( $images, $post_ID ) {
 		$post = get_post( $post_ID );
 		preg_match_all(
 			'/' . get_shortcode_regex() . '/',
@@ -171,15 +191,27 @@ class ThirdPartyCompatibility {
 		$retval     = [];
 
 		foreach ( $matches as $match ) {
-			// Only process our shortcodes.
-   // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
-			if ( in_array( $match[2], $shortcodes ) ) {
+			// Only process our shortcodes. get_shortcodes() is keyed by tag name and its values
+			// are arrays, so a value lookup never matches: check the key.
+			if ( ! isset( $shortcodes[ $match[2] ] ) ) {
 				continue;
 			}
-			$params = shortcode_parse_atts( trim( $match[0], '[]' ) );
-   // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
-			if ( in_array( $params[0], $shortcodes ) ) {
-				unset( $params[0] );
+
+			// Group 3 is the attribute string, which is what do_shortcode_tag() parses. Group 0
+			// is the whole match, so it still carries the tag, any enclosed content, the closing
+			// tag and the self-closing slash, all of which would be read as attributes.
+			$params = shortcode_parse_atts( $match[3] );
+			if ( ! is_array( $params ) ) {
+				$params = [];
+			}
+
+			// [imagely]'s id is a gallery, which params_to_displayed_gallery() would read as a
+			// persisted displayed gallery: translate it first.
+			if ( 'imagely' === $match[2] ) {
+				$params = $this->imagely_sitemap_params( $params );
+				if ( ! $params ) {
+					continue;
+				}
 			}
 
 			$displayed_gallery = $renderer->params_to_displayed_gallery( $params );
@@ -338,11 +370,28 @@ class ThirdPartyCompatibility {
 
 		$post = \get_post( $post_id );
 
-		// Assign our own shortcode handle.
+		// Assign our own shortcode handle, only while this post is scanned. This filter runs once per
+		// sitemap entry, so the registrations are put back afterwards: leaving them removed broke
+		// every other plugin's shortcode (Envira, Soliloquy, ...) and NextGEN's own [ngg] for the
+		// rest of the request. The handler is registered with WordPress directly, not through the
+		// shortcode manager, so the manager's [ngg] / [ngg_images] callbacks are never replaced.
+		global $shortcode_tags;
+		$registered_shortcodes = $shortcode_tags;
 		\remove_all_shortcodes();
-		Shortcodes::add( 'ngg', [ $this, 'wpseo_shortcode_handler' ] );
-		Shortcodes::add( 'ngg_images', [ $this, 'wpseo_shortcode_handler' ] );
-		\do_shortcode( $post->post_content );
+		\add_shortcode( 'ngg', [ $this, 'wpseo_shortcode_handler' ] );
+		\add_shortcode( 'ngg_images', [ $this, 'wpseo_shortcode_handler' ] );
+		\add_shortcode( 'imagely', [ $this, 'wpseo_imagely_shortcode_handler' ] );
+
+		try {
+			// Sitemaps are public: private galleries stay out whoever builds them.
+			\Imagely\NGG\PrivateGalleries\Visibility::strictly(
+				static function () use ( $post ) {
+					\do_shortcode( $post->post_content );
+				}
+			);
+		} finally {
+			$shortcode_tags = $registered_shortcodes; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the registrations saved above.
+		}
 
 		return $this->wpseo_images;
 	}
@@ -364,10 +413,18 @@ class ThirdPartyCompatibility {
 			$source          = $displayed_gallery->get_source();
    // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
 			if ( in_array( 'image', $source->returns ) ) {
+				// A page may embed one gallery through several shortcodes, and the legacy collector
+				// on the same filter may have listed it already: list each image once.
+				$listed = array_flip( array_filter( array_column( $this->wpseo_images, 'src' ), 'is_string' ) );
 				foreach ( $displayed_gallery->get_entities() as $image ) {
-					$named_image_size     = $settings->get( 'imgAutoResize' ) ? 'full' : 'thumb';
+					$named_image_size = $settings->get( 'imgAutoResize' ) ? 'full' : 'thumb';
+					$src              = $gallery_storage->get_image_url( $image, $named_image_size );
+					if ( isset( $listed[ $src ] ) ) {
+						continue;
+					}
+					$listed[ $src ]       = true;
 					$sitemap_image        = [
-						'src'   => $gallery_storage->get_image_url( $image, $named_image_size ),
+						'src'   => $src,
 						'alt'   => $image->alttext,
 						'title' => $image->description ? $image->description : $image->alttext,
 					];
@@ -375,6 +432,46 @@ class ThirdPartyCompatibility {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Processes the imagely shortcode when WordPress SEO is building sitemaps, through the same
+	 * handler as [ngg] once its gallery ID is translated to displayed gallery parameters.
+	 *
+	 * @param array $params Array of shortcode parameters
+	 * @param null  $inner_content
+	 * @return string
+	 */
+	public function wpseo_imagely_shortcode_handler( $params, $inner_content = null ) {
+		$params = $this->imagely_sitemap_params( $params );
+		if ( $params ) {
+			$this->wpseo_shortcode_handler( $params, $inner_content );
+		}
+
+		return '';
+	}
+
+	/**
+	 * Translates imagely shortcode parameters for the sitemap collectors.
+	 *
+	 * Albums are not followed into their galleries, matching the [ngg] path, and a gallery that
+	 * renders nothing on the page (missing, or backed by a disabled external source feature) is
+	 * not listed either.
+	 *
+	 * @param array|string $params The imagely shortcode parameters
+	 * @return array|false The displayed gallery parameters, or false when there is nothing to list
+	 */
+	private function imagely_sitemap_params( $params ) {
+		if ( ! is_array( $params ) || isset( $params['album'] ) || empty( $params['id'] ) ) {
+			return false;
+		}
+
+		$gallery = GalleryMapper::get_instance()->find( intval( $params['id'] ) );
+		if ( ! $gallery || ! AddonsREST::can_render_gallery( $gallery ) ) {
+			return false;
+		}
+
+		return DisplayManager::convert_imagely_params( $params );
 	}
 
 	/**
@@ -749,5 +846,27 @@ class ThirdPartyCompatibility {
 	 */
 	public function bjlazyload_filter( $content ) {
 		return trim( preg_replace( '/\\s\\s+/', ' ', $content ) );
+	}
+
+	/**
+	 * Whether this request renders a page builder's editing canvas.
+	 *
+	 * Divi only (et_fb, which Divi 5 also carries on its app_window sub-request): its builder
+	 * preloads every gallery on the site. Other builders opt in through the filter.
+	 *
+	 * @return bool
+	 */
+	public static function is_page_builder_preview() {
+		// Only an editor reaches a builder canvas. Without this an anonymous visitor could add
+		// ?et_fb=1 and have a page cache store the stripped-down response for everyone.
+		$is_preview = \is_user_logged_in() && \current_user_can( 'edit_posts' );
+
+		if ( $is_preview ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Reading the builder's own request flag, no state change.
+			$is_preview = isset( $_GET['et_fb'] )
+				|| ( function_exists( 'et_core_is_fb_enabled' ) && (bool) \et_core_is_fb_enabled() );
+		}
+
+		return (bool) \apply_filters( 'ngg_is_page_builder_preview', $is_preview );
 	}
 }

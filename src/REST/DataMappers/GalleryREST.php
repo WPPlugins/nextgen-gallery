@@ -16,6 +16,9 @@ use Imagely\NGG\DataMappers\Gallery as GalleryMapper;
 use Imagely\NGG\DataMappers\DisplayType as DisplayTypeMapper;
 
 use Imagely\NGG\DataTypes\Gallery;
+use Imagely\NGG\PrivateGalleries\ClientPage;
+use Imagely\NGG\Util\GallerySort;
+use Imagely\NGG\Util\MassAssignment;
 use Imagely\NGG\Util\Security;
 use Imagely\NGG\Util\Transient;
 
@@ -176,10 +179,6 @@ class GalleryREST {
 						'type'              => 'string',
 						'sanitize_callback' => 'wp_kses_post', // TODO get correct sanitize callback.
 					],
-					'path'    => [
-						'type'              => 'string',
-						'sanitize_callback' => 'sanitize_text_field',
-					],
 				],
 			]
 		);
@@ -206,14 +205,6 @@ class GalleryREST {
 						'type'              => 'string',
 						'sanitize_callback' => 'sanitize_text_field',
 					],
-					'path'                  => [
-						'type'              => 'string',
-						'sanitize_callback' => 'sanitize_text_field',
-					],
-					'author'                => [
-						'type'              => 'integer',
-						'sanitize_callback' => 'absint',
-					],
 					'previewpic'            => [
 						'type'              => 'integer',
 						'sanitize_callback' => 'absint',
@@ -225,14 +216,6 @@ class GalleryREST {
 					'galdesc'               => [
 						'type'              => 'string',
 						'sanitize_callback' => 'wp_kses_post',
-					],
-					'slug'                  => [
-						'type'              => 'string',
-						'sanitize_callback' => 'sanitize_title',
-					],
-					'extras_post_id'        => [
-						'type'              => 'integer',
-						'sanitize_callback' => 'absint',
 					],
 					'parent_id'             => [
 						'type'              => 'integer',
@@ -262,6 +245,17 @@ class GalleryREST {
 					'is_ecommerce_enabled'  => [
 						'type'              => 'string',
 						'sanitize_callback' => 'sanitize_text_field',
+					],
+					// The gallery's own image sort (#922). '' = use the site setting.
+					'order_by'              => [
+						'type'              => 'string',
+						'validate_callback' => [ GallerySort::class, 'validate_order_by' ],
+						'sanitize_callback' => [ GallerySort::class, 'sanitize_order_by' ],
+					],
+					'order_direction'       => [
+						'type'              => 'string',
+						'validate_callback' => [ GallerySort::class, 'validate_direction' ],
+						'sanitize_callback' => [ GallerySort::class, 'sanitize_direction' ],
 					],
 				],
 			]
@@ -337,9 +331,7 @@ class GalleryREST {
 		if ( $request && $request->get_param( 'id' ) ) {
 			$gallery = GalleryMapper::get_instance()->find( $request->get_param( 'id' ) );
 			if ( $gallery ) {
-				if ( get_current_user_id() !== $gallery->author && ! Security::is_allowed( 'NextGEN Manage others gallery' ) ) {
-					return false;
-				}
+				return Security::can_manage_owned( $gallery->author, 'nextgen_edit_gallery' );
 			}
 		}
 
@@ -411,7 +403,7 @@ class GalleryREST {
 			$filters['params'][]        = $author_scope_user;
 		}
 
-		$cache_params  = [
+		$cache_params = [
 			$current_user_id,
 			$author_scope_user, // Distinct cache slot per scope to avoid leaking unowned-cap responses to non-cap callers.
 			$orderby,
@@ -423,6 +415,13 @@ class GalleryREST {
 			$request->get_param( 'search' ),
 			$request->get_param( 'exclude_ids' ),
 		];
+		/**
+		 * Filters the cache key params of the galleries list (Pro adds the expired galleries).
+		 *
+		 * @param array           $cache_params Params.
+		 * @param WP_REST_Request $request      Request.
+		 */
+		$cache_params  = (array) apply_filters( 'ngg_rest_galleries_cache_params', $cache_params, $request );
 		$cache_key     = Transient::create_key( 'rest_galleries', $cache_params );
 		$cached_result = Transient::fetch( $cache_key, false );
 		if ( $cached_result ) {
@@ -438,6 +437,10 @@ class GalleryREST {
 
 		foreach ( $filters['conditions'] as $condition ) {
 			$query->where( $condition );
+		}
+
+		foreach ( $filters['raw_conditions'] as $raw_condition ) {
+			$query->where_raw( $raw_condition );
 		}
 
 		// OR group (match the search term against the title or the ID). The driver parenthesises
@@ -486,6 +489,17 @@ class GalleryREST {
 		}
 		$image_counts = self::get_image_counts_for_galleries( $page_gallery_ids );
 
+		// One query for the client pages the privacy column reads.
+		$client_page_ids = [];
+		foreach ( $galleries as $gallery ) {
+			if ( ! empty( $gallery->is_private ) && (int) $gallery->pageid > 0 ) {
+				$client_page_ids[] = (int) $gallery->pageid;
+			}
+		}
+		if ( $client_page_ids ) {
+			_prime_post_caches( array_unique( $client_page_ids ), false, true );
+		}
+
 		$response = [];
 		foreach ( $galleries as $gallery ) {
 			$gallery_id = (int) $gallery->{$gallery->id_field};
@@ -522,6 +536,7 @@ class GalleryREST {
 	 *
 	 *     @type array $conditions    Array of conditions for query builder.
 	 *                                Each element is [ 'clause', value ].
+	 *     @type array $raw_conditions SQL conditions without values, for where_raw().
 	 *     @type array $where_clauses Array of WHERE clause strings for COUNT query.
 	 *     @type array $params        Array of parameters for COUNT query.
 	 * }
@@ -529,10 +544,11 @@ class GalleryREST {
 	private static function build_filter_conditions( WP_REST_Request $request ) {
 		global $wpdb;
 
-		$conditions    = [];
-		$or_conditions = [];
-		$where_clauses = [];
-		$params        = [];
+		$conditions     = [];
+		$or_conditions  = [];
+		$raw_conditions = [];
+		$where_clauses  = [];
+		$params         = [];
 
 		if ( $request->has_param( 'ecommerce_filter' ) ) {
 			$ecommerce_filter = $request->get_param( 'ecommerce_filter' );
@@ -546,9 +562,15 @@ class GalleryREST {
 		if ( $request->has_param( 'is_private_filter' ) ) {
 			$is_private = (int) $request->get_param( 'is_private_filter' );
 
-			$conditions[]    = [ 'is_private = %d', $is_private ];
-			$where_clauses[] = 'is_private = %d';
-			$params[]        = $is_private;
+			if ( $is_private ) {
+				$conditions[]    = [ 'is_private = %d', $is_private ];
+				$where_clauses[] = 'is_private = %d';
+				$params[]        = $is_private;
+			} else {
+				// Galleries from before the column, or inserted directly, hold NULL and list as public.
+				$raw_conditions[] = '( is_private = 0 OR is_private IS NULL )';
+				$where_clauses[]  = '( is_private = 0 OR is_private IS NULL )';
+			}
 		}
 
 		// Skipped when empty: "title LIKE '%%'" would drop every row with a NULL title. esc_like()
@@ -592,10 +614,11 @@ class GalleryREST {
 		}
 
 		return [
-			'conditions'    => $conditions,
-			'or_conditions' => $or_conditions,
-			'where_clauses' => $where_clauses,
-			'params'        => $params,
+			'conditions'     => $conditions,
+			'or_conditions'  => $or_conditions,
+			'raw_conditions' => $raw_conditions,
+			'where_clauses'  => $where_clauses,
+			'params'         => $params,
 		];
 	}
 
@@ -658,6 +681,7 @@ class GalleryREST {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		$count_rows = $wpdb->get_results(
 			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- {$placeholders} is a list of %d built from count( $sanitized_ids ), and $sanitized_ids is passed to prepare().
 				"SELECT galleryid, COUNT(*) AS total FROM {$wpdb->nggpictures} WHERE galleryid IN ( {$placeholders} ) GROUP BY galleryid",
 				$sanitized_ids
 			)
@@ -689,12 +713,10 @@ class GalleryREST {
 			);
 		}
 
-		// Check if user can view this gallery.
-		// Users can only view galleries they own unless they have "nextgen_edit_gallery_unowned" capability.
-		$current_user_id = get_current_user_id();
-		$can_manage      = ( (int) $current_user_id === (int) $gallery->author ) || Security::is_allowed( 'nextgen_edit_gallery_unowned' );
-
-		if ( ! $can_manage ) {
+		// Read surface, so the required capability is the overview one the route already gates on.
+		// That leaves this gate's effective rule unchanged; requiring the edit capability here
+		// would stop an overview-only role from reading its own galleries.
+		if ( ! Security::can_manage_owned( $gallery->author, 'NextGEN Gallery overview' ) ) {
 			return new WP_Error(
 				'gallery_forbidden',
 				__( 'Sorry, you do not have permission to view this gallery', 'nggallery' ),
@@ -731,9 +753,7 @@ class GalleryREST {
 			);
 		}
 
-		$mapper          = GalleryMapper::get_instance();
-		$current_user_id = get_current_user_id();
-		$can_edit_all    = Security::is_allowed( 'nextgen_edit_gallery_unowned' );
+		$mapper = GalleryMapper::get_instance();
 
 		// Batch the per-gallery image counts into a single grouped query. Previously each gallery
 		// triggered its own COUNT(*) in prepare_gallery_for_response — an N+1 that made albums with
@@ -749,10 +769,10 @@ class GalleryREST {
 				continue;
 			}
 
-			// Check permissions for each gallery
-			$can_manage = ( (int) $current_user_id === (int) $gallery->author ) || $can_edit_all;
-
-			if ( ! $can_manage ) {
+			// Same read gate as get_gallery(), so its effective rule is likewise unchanged. The
+			// capability lookups read the already-loaded WP_User, so there is no per-row query
+			// to hoist out of the loop.
+			if ( ! Security::can_manage_owned( $gallery->author, 'NextGEN Gallery overview' ) ) {
 				// Skip galleries user doesn't have permission to view
 				continue;
 			}
@@ -765,6 +785,92 @@ class GalleryREST {
 	}
 
 	/**
+	 * Collected on purpose so MassAssignment refuses them rather than this endpoint ignoring
+	 * them silently.
+	 *
+	 * @var string[]
+	 */
+	const NEVER_EDITABLE_PROPERTIES = [
+		'path',
+		'author',
+		'slug',
+		'extras_post_id',
+	];
+
+	/**
+	 * Properties create_gallery() accepts.
+	 *
+	 * @var string[]
+	 */
+	const CREATE_PROPERTIES = [
+		'title',
+		'galdesc',
+	];
+
+	/**
+	 * Properties update_gallery() accepts. `display_type_settings` needs the merge below rather
+	 * than a straight assignment, and `parent_id` is not a gallery column.
+	 *
+	 * @var string[]
+	 */
+	const UPDATE_PROPERTIES = [
+		'name',
+		'title',
+		'galdesc',
+		'previewpic',
+		'pageid',
+		'is_private',
+		'display_type',
+		'external_source',
+		'is_ecommerce_enabled',
+		'pricelist_id',
+		'order_by',
+		'order_direction',
+	];
+
+	/**
+	 * Collects the gallery properties the request supplied. Read by name, not from the route
+	 * schema: an unregistered parameter is still readable from the body.
+	 *
+	 * @param WP_REST_Request $request  The REST request object.
+	 * @param string[]        $accepted Property names this endpoint accepts.
+	 * @return array
+	 */
+	private static function collect_request_properties( WP_REST_Request $request, array $accepted ) {
+		$properties = [];
+
+		foreach ( array_merge( $accepted, self::NEVER_EDITABLE_PROPERTIES ) as $key ) {
+			if ( $request->has_param( $key ) ) {
+				$properties[ $key ] = $request->get_param( $key );
+			}
+		}
+
+		return $properties;
+	}
+
+	/**
+	 * Refuses the request and names the properties. Nothing is saved, so the caller is not told
+	 * an edit succeeded that never stored the value.
+	 *
+	 * @param array $refused Refused property keys.
+	 * @return WP_Error
+	 */
+	private static function refused_property_error( array $refused ) {
+		return new WP_Error(
+			'rest_gallery_property_not_editable',
+			sprintf(
+				// translators: %s is a comma-separated list of property names.
+				__( 'These gallery properties may not be set through this endpoint and nothing was saved: %s', 'nggallery' ),
+				MassAssignment::describe_refused( $refused )
+			),
+			[
+				'status'  => 403,
+				'refused' => $refused,
+			]
+		);
+	}
+
+	/**
 	 * Create a new gallery
 	 *
 	 * @param WP_REST_Request $request Optional. The REST request object.
@@ -774,11 +880,23 @@ class GalleryREST {
 		$mapper  = GalleryMapper::get_instance();
 		$gallery = new Gallery();
 
-		$gallery->name    = sanitize_title( $request->get_param( 'title' ) );
-		$gallery->title   = $request->get_param( 'title' );
-		$gallery->path    = $request->get_param( 'path' );
-		$gallery->author  = get_current_user_id();
-		$gallery->galdesc = $request->get_param( 'galdesc' );
+		$assignable = MassAssignment::filter(
+			self::collect_request_properties( $request, self::CREATE_PROPERTIES ),
+			'gallery',
+			$refused
+		);
+
+		if ( $refused ) {
+			return self::refused_property_error( $refused );
+		}
+
+		foreach ( $assignable as $key => $value ) {
+			$gallery->$key = $value;
+		}
+
+		// Server-derived, never taken from the request. The mapper builds the folder from these.
+		$gallery->name   = sanitize_title( $request->get_param( 'title' ) );
+		$gallery->author = get_current_user_id();
 
 		try {
 			$mapper->save( $gallery );
@@ -816,46 +934,42 @@ class GalleryREST {
 			);
 		}
 
-		if ( $request->has_param( 'name' ) ) {
-			$gallery->name = sanitize_title( $request->get_param( 'name' ) );
+		$assignable = MassAssignment::filter(
+			self::collect_request_properties( $request, self::UPDATE_PROPERTIES ),
+			'gallery',
+			$refused
+		);
+
+		if ( $refused ) {
+			return self::refused_property_error( $refused );
 		}
-		if ( $request->has_param( 'title' ) ) {
-			$gallery->title = $request->get_param( 'title' );
+
+		if ( isset( $assignable['name'] ) ) {
+			$assignable['name'] = sanitize_title( $assignable['name'] );
 		}
-		if ( $request->has_param( 'path' ) ) {
-			$gallery->path = $request->get_param( 'path' );
+
+		// is_private and pageid go through the client page service, after the save below.
+		$privacy = ClientPage::extract_assigned( $assignable );
+
+		if ( array_key_exists( 'pageid', $privacy ) ) {
+			$allowed = ClientPage::check_linked_page_change( $gallery, (int) $privacy['pageid'] );
+			if ( is_wp_error( $allowed ) ) {
+				return $allowed;
+			}
 		}
-		if ( $request->has_param( 'author' ) ) {
-			$gallery->author = $request->get_param( 'author' );
+
+		foreach ( $assignable as $key => $value ) {
+			$gallery->$key = $value;
 		}
-		if ( $request->has_param( 'previewpic' ) ) {
-			$gallery->previewpic = $request->get_param( 'previewpic' );
-		}
-		if ( $request->has_param( 'pageid' ) ) {
-			$gallery->pageid = $request->get_param( 'pageid' );
-		}
-		if ( $request->has_param( 'galdesc' ) ) {
-			$gallery->galdesc = $request->get_param( 'galdesc' );
-		}
-		if ( $request->has_param( 'slug' ) ) {
-			$gallery->slug = $request->get_param( 'slug' );
-		}
-		if ( $request->has_param( 'extras_post_id' ) ) {
-			$gallery->extras_post_id = $request->get_param( 'extras_post_id' );
-		}
+
 		if ( $request->has_param( 'parent_id' ) ) {
 			$gallery->parent_id = $request->get_param( 'parent_id' );
 		}
-		if ( $request->has_param( 'pricelist_id' ) ) {
-			$gallery->pricelist_id = $request->get_param( 'pricelist_id' );
-
+		if ( isset( $assignable['pricelist_id'] ) ) {
 			// Also update the WordPress post meta for ecommerce requirements check
 			if ( $gallery->extras_post_id ) {
-				update_post_meta( $gallery->extras_post_id, 'pricelist_id', $request->get_param( 'pricelist_id' ) );
+				update_post_meta( $gallery->extras_post_id, 'pricelist_id', $assignable['pricelist_id'] );
 			}
-		}
-		if ( $request->has_param( 'display_type' ) ) {
-			$gallery->display_type = $request->get_param( 'display_type' );
 		}
 		if ( $request->has_param( 'display_type_settings' ) ) {
 			$incoming = (array) $request->get_param( 'display_type_settings' );
@@ -873,19 +987,26 @@ class GalleryREST {
 				$gallery->display_type_settings = array_merge( $stored, $incoming );
 			}
 		}
-		if ( $request->has_param( 'external_source' ) ) {
-			$gallery->external_source = $request->get_param( 'external_source' );
-		}
-		if ( $request->has_param( 'is_private' ) ) {
-			$gallery->is_private = (bool) $request->get_param( 'is_private' );
-		}
-		if ( $request->has_param( 'is_ecommerce_enabled' ) ) {
-			$gallery->is_ecommerce_enabled = $request->get_param( 'is_ecommerce_enabled' );
-		}
-
 		try {
-			$mapper->save( $gallery );
+			// save() returns false without throwing when validation refuses the gallery: report it,
+			// so the editor does not show a change (such as the gallery's own sort, #922) as kept.
+			if ( ! $mapper->save( $gallery ) ) {
+				return new WP_Error(
+					'update_failed',
+					__( 'The gallery could not be saved.', 'nggallery' ),
+					[ 'status' => 500 ]
+				);
+			}
 			Transient::flush( 'rest_galleries' );
+
+			if ( $privacy ) {
+				$applied = ClientPage::apply_assigned( $gallery, $privacy );
+				if ( is_wp_error( $applied ) ) {
+					return $applied;
+				}
+				$gallery = $mapper->find( $id );
+			}
+
 			return new WP_REST_Response(
 				[
 					'gallery' => self::prepare_gallery_for_response( $gallery ),
@@ -1179,12 +1300,11 @@ class GalleryREST {
 			$thumbnail = $storage->get_image_url( $gallery->previewpic, 'thumb' );
 		}
 
-		// Check if current user can manage this gallery
-		// User can manage if they own it OR have "NextGEN Manage others gallery" capability
-		$current_user_id = get_current_user_id();
-		$can_manage      = ( (int) $current_user_id === (int) $gallery->author ) || Security::is_allowed( 'nextgen_edit_gallery_unowned' );
+		// Mirrors check_edit_permission() so the flag cannot promise the adminApp an edit the
+		// write routes will refuse once the owner's gallery-management capability is revoked.
+		$can_manage = Security::can_manage_owned( $gallery->author, 'nextgen_edit_gallery' );
 
-		return [
+		$item = [
 			'id'           => $gallery->gid,
 			'galleryTitle' => $gallery->title,
 			'shortcode'    => '[imagely id="' . $gallery->gid . '"]',
@@ -1197,7 +1317,18 @@ class GalleryREST {
 			'displayType'  => $gallery->display_type,
 			'canManage'    => $can_manage,
 			'author'       => $gallery->author,
+			'privacy'      => ClientPage::get_status( $gallery ),
+			'clientUrl'    => $can_manage ? ClientPage::get_client_url( $gallery ) : '',
 		];
+
+		/**
+		 * Filters a galleries list row. Fields that grant access must check $can_manage.
+		 *
+		 * @param array   $item       Row.
+		 * @param Gallery $gallery    Gallery entity.
+		 * @param bool    $can_manage Whether the caller may edit the gallery.
+		 */
+		return (array) apply_filters( 'ngg_rest_gallery_list_item', $item, $gallery, $can_manage );
 	}
 
 	/**
@@ -1229,7 +1360,11 @@ class GalleryREST {
 			);
 		}
 
-		return [
+		$can_manage = Security::can_manage_owned( $gallery->author, 'nextgen_edit_gallery' );
+
+		list( $own_order_by, $own_order_direction ) = GallerySort::for_gallery( $gallery );
+
+		$data = [
 			'gid'                   => $gallery->gid,
 			'name'                  => $gallery->name,
 			'title'                 => $gallery->title,
@@ -1250,9 +1385,23 @@ class GalleryREST {
 			'external_source'       => $gallery->external_source ?? [],
 			'is_private'            => (bool) ( $gallery->is_private ?? false ),
 			'is_ecommerce_enabled'  => $gallery->is_ecommerce_enabled ?? false,
+			'order_by'              => $own_order_by,
+			'order_direction'       => $own_order_direction,
 			'date_created'          => $gallery->date_created,
 			'date_modified'         => $gallery->date_modified,
+			'privacy'               => ClientPage::get_status( $gallery ),
+			'access_count'          => (int) ( $gallery->access_count ?? 0 ),
+			'last_access_at'        => $gallery->last_access_at ?? null,
 		];
+
+		/**
+		 * Filters a single gallery response. Fields that grant access must check $can_manage.
+		 *
+		 * @param array   $data       Response.
+		 * @param Gallery $gallery    Gallery entity.
+		 * @param bool    $can_manage Whether the caller may edit the gallery.
+		 */
+		return (array) apply_filters( 'ngg_rest_gallery_response', $data, $gallery, $can_manage );
 	}
 
 	/**

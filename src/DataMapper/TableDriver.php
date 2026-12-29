@@ -2,6 +2,7 @@
 
 namespace Imagely\NGG\DataMapper;
 
+use Imagely\NGG\Util\NaturalSort;
 use Imagely\NGG\Util\Serializable;
 
 /**
@@ -155,8 +156,8 @@ class TableDriver extends DriverBase {
 	 * Orders the results of the query
 	 * This method may be used multiple of times to order by more than column
 	 *
-	 * @param $order_by
-	 * @param $direction
+	 * @param string $order_by
+	 * @param string $direction
 	 * @return self
 	 */
 	public function order_by( $order_by, $direction = 'ASC' ) {
@@ -165,8 +166,8 @@ class TableDriver extends DriverBase {
 			$order = 'rand()';
 		} elseif ( preg_match( "/^FIELD\\(\\s*[`']?([A-Za-z_][A-Za-z0-9_]*)[`']?\\s*,\\s*([0-9,\\s]*)\\)$/", (string) $order_by, $m ) ) {
 			// Security fix (SQLi): allow the legacy FIELD(<ident>, <int-list>) form used for preserving IN() result order. Both identifier and integer list are strictly validated so no user-controlled string can reach SQL here.
-			$ident   = $m[1];
-			$ints    = array_filter( array_map( 'intval', preg_split( '/\s*,\s*/', trim( $m[2] ) ) ) );
+			$ident = $m[1];
+			$ints  = array_filter( array_map( 'intval', preg_split( '/\s*,\s*/', trim( $m[2] ) ) ) );
 			if ( empty( $ints ) ) {
 				// No ids to order by; skip the clause to avoid an empty FIELD().
 				return $this;
@@ -174,6 +175,14 @@ class TableDriver extends DriverBase {
 			$int_csv = implode( ',', $ints );
 			$order   = "FIELD(`{$ident}`, {$int_csv})";
 		} else {
+			// Natural pseudo-columns are resolved in PHP (NaturalSort::apply). A caller that only
+			// speaks SQL — legacy admin lists, the RSS feed — degrades to the real column here
+			// instead of emitting an unknown one.
+			$natural_column = NaturalSort::column( $order_by );
+			if ( $natural_column ) {
+				$order_by = $natural_column;
+			}
+
 			// Security fix (SQLi): identifier whitelist via _clean_column leaves only [A-Za-z0-9_], safe to inline in ORDER BY without requiring has_column() (aliased SELECT columns like 'new_sortorder'/'ordered_by' are legitimate but not in _table_columns).
 			$order_by = $this->_clean_column( $order_by );
 			if ( '' === $order_by ) {
@@ -645,8 +654,9 @@ class TableDriver extends DriverBase {
 		$id = $this->_wpdb()->insert( $this->get_table_name(), $table_data );
 
 		if ( $id ) {
-			$key    = $this->get_primary_key_column();
-			$retval = $entity->$key = intval( $this->_wpdb()->insert_id );
+			$key          = $this->get_primary_key_column();
+			$retval       = intval( $this->_wpdb()->insert_id );
+			$entity->$key = $retval;
 		}
 
 		// Remove the custom post if saving the normal table entry failed.
